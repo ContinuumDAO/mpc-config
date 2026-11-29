@@ -797,6 +797,31 @@
       "aiReady": false
     },
     {
+      "id": "options-analysis",
+      "displayName": "Options analysis",
+      "searchTags": [
+        "options",
+        "implied volatility",
+        "derive",
+        "rysk"
+      ],
+      "setupUrl": "https://github.com/Selqui/continuumdao-plugins",
+      "transport": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@continuumdao/options-analysis-mcp"
+      ],
+      "useUserFolder": true,
+      "runtime": {
+        "requireCommands": [
+          "npx"
+        ]
+      },
+      "initialLoad": false,
+      "aiReady": false
+    },
+    {
       "id": "technical-indicators",
       "displayName": "Technical indicators",
       "searchTags": [
