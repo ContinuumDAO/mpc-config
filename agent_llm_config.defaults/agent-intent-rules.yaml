@@ -119,6 +119,28 @@ rules:
       successful fetch when possible.
     modes: [interactive, cron]
 
+  # Listed options are not a candle request. "option" alone is too broad
+  # (it also sits inside list_chart_analysis_options).
+  - id: listed_options_not_ohlcv
+    tier: light
+    verify: lookup
+    match:
+      anySubstring:
+        - option set
+        - options set
+        - option chain
+        - fair price
+        - fair value
+        - implied vol
+        - implied volatility
+    hint: |
+      Operator asked about listed options (a chain, a set, or a fair price), not candles.
+      Use that venue's option chain and tickers, and the options-analysis tools when that
+      server is loaded. Do not call fetch_ohlcv, get_ohlcv, list_ohlcv_sources, or
+      prepare_chart_from_rows. Fetch candles only if the same message asks for a chart,
+      candles, or realized volatility.
+    modes: [interactive, cron]
+
   - id: chart_customization_simple
     tier: light
     match:

@@ -48,11 +48,13 @@ Use **`list_mcp_servers`** → **`activeServers`** before loading. Match **`serv
 
 ## Load DeFi protocols before fetch (DeFi sources only)
 
-When the operator names **Hyperliquid**, **Arcus**, **GMX**, or another DeFi venue:
+When the operator asks for **candles, a chart, or realized volatility** and names **Hyperliquid**, **Arcus**, **GMX**, or another DeFi venue:
 
 1. **`continuum__list_defi_protocols`** (optional) — confirm `protocolId`.
 2. **`continuum__load_defi_protocol`** `{ "protocolId": "hyperliquid" }` (idempotent).
 3. **`ctm_hyperliquid_fetch_ohlcv`** (or the protocol’s `fetch_ohlcv` tool) — same turn or next.
+
+An option chain, option set, or fair price is not this request. Use the venue option tools. Do not call `fetch_ohlcv`.
 
 **Do not** call **`agent_load_mcp_server`** for DeFi protocol ids.
 

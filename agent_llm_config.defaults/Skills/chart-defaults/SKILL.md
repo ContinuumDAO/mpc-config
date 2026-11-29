@@ -23,7 +23,7 @@ Charts: SDK **`prepare_chart_from_rows`** (single OHLCV feed) or **`prepare_char
 | Names **Alpaca** | **`alpaca`** (`serverId` exact) — **`get_stock_bars`** / **`get_crypto_bars`**, then **`prepare_chart_from_rows`**. Needs **`ALPACA_API_KEY`** + **`ALPACA_SECRET_KEY`** | Using v1 tool names; rewriting vendor **`t`** |
 | Names **Equibles** | **`equibles`** (`serverId` exact) — **`GetStockPrices`**, then **`prepare_chart_from_rows`**. Needs **`EQUIBLES_API_KEY`** | Rewriting **`date`**; using **`GetLatestPrices`** as chart bars; embedding the API key in the MCP URL |
 | Names **Koinju** | **`koinju`** (`serverId` exact) — **`find_markets`** then **`get_ohlcv`**, then **`prepare_chart_from_rows`**. Needs **`KOINJU_API_KEY`** | Rewriting **`start`**; scraping koinju.io; treating SQL ClickHouse as the MCP |
-| Names **Hyperliquid**, **perp**, **GMX**, DEX pool, on-chain venue | **`load_defi_protocol`** then that protocol’s **`fetch_ohlcv`** — **not** **`agent_load_mcp_server`** | Treating DeFi **`protocolId`** as an MCP **`serverId`** |
+| Names **Hyperliquid**, **GMX**, or a perp **and asks for candles or a chart** | **`load_defi_protocol`** then that protocol’s **`fetch_ohlcv`** — **not** **`agent_load_mcp_server`** | Treating DeFi **`protocolId`** as an MCP **`serverId`**; fetching candles for an option chain, option set, or fair price |
 
 Hyperliquid OHLCV is **perpetual** market data, not generic spot USD index. Do not use it for undifferentiated “chart ETH”.
 
