@@ -40,6 +40,7 @@ Bundled skill files for the node agent. Copied from **`agent_llm_config.defaults
 | **`continuum-dao-compose-proposal`** | Interactive interview (etherscan ABI + typed params + table + Foundry forge-script simulate) → KeyGen forum/propose or other-address draft. Never reuse `data/proposals/` unless asked. Never from cron |
 | **`continuum-dao-proposal-standards`** | Fetch Constitution + **Proposals and Voting** + How to Write; type-fit and format checklist |
 | **`continuum-dao-forum-replies`** | Read-only watch for replies to the operator’s Forum posts; cron **`notify-forum-replies`** |
+| **`keygen-month-register`** | Register each existing KeyGen in a list for the current UTC month (USDC by default, CTM, or a group veCTM waiver). Cron **`register-keygen-month`**. **`initialLoad: false`** |
 | **`continuum-dao-forum-inbox`** | Interactive: list NodeBB Unread, present posts, mark threads read |
 | **`continuum-dao-mpa-wallet-chat`** | MPA Wallet Chat listings, Agent Mail, Technocore discovery. Never ads in Ideas/Governance |
 | **`stock-research`** | US stock research menu: MCP ladder, Hyperliquid / Arcus / Uniswap / Aerodrome venue map, social reads. Load before the recipe skills |

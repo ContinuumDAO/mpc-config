@@ -37,4 +37,4 @@ Active webhooks and MCP servers live in MongoDB on the node after activation, no
 2. Operators activate: **Available from repository** in the UI or **`POST /addCronJobFromCatalog`** (`GET /listCronJobs` → `availableCatalog`).
 3. Document non-obvious schedule or orchestration behavior in **`docs/references/API_IMPLEMENTATION.md`** (Agent cron jobs section) when helpful.
 
-ContinuumDAO governor Join is **`conditional-accept-governance-vote`**. Trade Join is **`conditional-accept-sign-request`**. Do not merge those jobs. Vote-create (never propose) is **`appraise-and-vote-proposals`**. Forum reply Telegram watch is **`notify-forum-replies`**. All of those default **disabled**.
+ContinuumDAO governor Join is **`conditional-accept-governance-vote`**. Trade Join is **`conditional-accept-sign-request`**. Do not merge those jobs. Vote-create (never propose) is **`appraise-and-vote-proposals`**. Forum reply Telegram watch is **`notify-forum-replies`**. Monthly KeyGen registration is **`register-keygen-month`** (00:00 UTC on the 1st; disabled until an operator adds it and sets `keyGenMonth.keyGenIds`). All of those default **disabled**.

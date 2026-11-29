@@ -249,6 +249,11 @@
       "name": "open-diagram",
       "filename": "open-diagram/SKILL.md",
       "initialLoad": false
+    },
+    {
+      "name": "keygen-month-register",
+      "filename": "keygen-month-register/SKILL.md",
+      "initialLoad": false
     }
   ]
 }
