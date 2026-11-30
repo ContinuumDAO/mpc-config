@@ -540,6 +540,20 @@ Each line is `exportName` — what it does. Names in parentheses are the inputs 
 - `railgunPrivateTransfer` — Propose a private Railgun transfer. This node signs it with its management key, then agrees its share. Call ctm_railgun_fee_quote first and tell the user the b… (chainId, tokenAddress, amountWei)
 - `railgunUnshield` — Start an unshield to a public address. This node signs it with its management key, then agrees its share. Call ctm_railgun_fee_quote first and tell the user th… (chainId, tokenAddress, amountWei)
 
+### rysk
+
+`defiModules`: `protocols/evm/rysk`
+
+- `buildRyskApproveMultisign` — Approve a collateral token to the Rysk V12 MarginPool before selling a covered call or cash-secured put. This is an EVM transaction. Include purposeText and us… (chainId, token, amountHuman, decimals, spender)
+- `buildRyskConfirmMultisign` — Sign the Rysk V12 Confirmation for a winning quote. EIP-712. The API settles the sale. Do not attach custom gas. Include purposeText. Builds the unsigned batch… (chainId, quote, collateralDecimals)
+- `buildRyskMakerTransferMultisign` — Sign a Rysk V12 maker margin deposit or withdraw. EIP-712. The API moves the tokens. Do not attach custom gas. Include purposeText. isDeposit true adds margin;… (chainId, amountHuman, isDeposit)
+- `buildRyskQuoteMultisign` — Sign one Rysk V12 maker quote for a plugin. EIP-712. Do not attach custom gas. The wallet dialog does not run the two-second auction. Builds the unsigned batch… (chainId, rfqId, assetAddress, expiry, isPut, isTakerBuy, strike, quantity, price, validUntil, usd, collateralAsset)
+- `ryskFetchAssetsSummary` — List live Rysk V12 assets. Each row is an underlying on Ethereum or HyperEVM with its collateral token, decimals, and trade size. Pass chainId to keep one chai…
+- `ryskFetchBalancesSummary` — Read maker margin balances for an account on Rysk V12. (account)
+- `ryskFetchInventorySummary` — List Rysk V12 expiries and USD strikes for covered calls and cash-secured puts. Pass underlying (BTC, ETH, HYPE) to keep one book.
+- `ryskFetchPositionsSummary` — Read open and settled Rysk V12 positions for an account. Settlement returns collateral. There is no user withdraw-before-expiry. (account)
+- `ryskRequestQuote` — Request a live Rysk V12 quote to sell a covered call or cash-secured put. isTakerBuy is false. Pass the listed USD strike, not the 1e8 scaled value. Use the re… (chainId, taker, asset, expiry, strikeUsd, quantityHuman)
+
 ### sky
 
 `defiModules`: `protocols/evm/sky`
