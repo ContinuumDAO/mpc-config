@@ -37,6 +37,8 @@ Read the live amount from **`get_mpa_wallet_status`** (`monthlyFee`, `feeTokenSy
 
 Drop blank and duplicate ids. Walk what remains **in order**. Finish or record one KeyGen before starting the next. Do not run them in parallel. They share the withdraw-authority nonce.
 
+A veCTM waiver is per **GroupId**. When a listed id has **`qualifiesForVeCtmWaiver` true**, append every other **secp256k1** KeyGen in that same GroupId before you finish the list. Activate **`keygen`** and call **`continuum__list_key_gen_requests`** with `filter: success`. Match `GroupId` and `KeyType`. Append only ids that call returns. Do not append KeyGens from a group that is not veCTM-waived, and do not invent ids. Those siblings share the waiver: sync with no approve and no deposit.
+
 For each `keyGenId`:
 
 1. **`continuum__get_mpa_wallet_status`**. On error, record it and continue.

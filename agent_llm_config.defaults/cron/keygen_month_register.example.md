@@ -4,7 +4,7 @@ Catalog job **`register-keygen-month`** (default **disabled**). It stays in the 
 
 At **00:00 UTC on the 1st** of each month, register **each existing KeyGen** in `keyGenMonth.keyGenIds` for that UTC month. One KeyGen at a time, one sign request each. The same catalog job is not added twice.
 
-- **veCTM:** if a veCTM is already attached for that KeyGen's **groupId**, register or sync with no approve and no fee. Sibling KeyGens in the group share that waiver. This job does not attach or buy a veCTM.
+- **veCTM:** if a veCTM is already attached for that KeyGen's **groupId**, register or sync with no approve and no fee. Also register every other secp256k1 KeyGen `list_key_gen_requests` returns for that same GroupId. This job does not attach or buy a veCTM.
 - **Paid:** otherwise approve and pull the shortfall. Default token is the current fee token (**USDC** today; the live monthly fee is on `get_mpa_wallet_status`, currently about **45**). Set `paymentToken: ctm` to pay an already-registered month in **CTM**. The first on-chain `register` still uses the fee token when the month is not waived. One `paymentToken` covers the whole list.
 
 ## Setup

@@ -98,7 +98,7 @@ On **cron** turns the host may expose **`agent_spawn_sub_agent`** / **`agent_joi
 | **`conditional-accept-governance-vote`** | ContinuumDAO **governor Join** only (`sign_request_agree`). Same host YAML. Always reject propose/execute/cancel. |
 | **`reject-all-sign-request`** | Reject every pending Join row (`accept: false`), trades and governor included. Skip `agreementKind: railgun_spend`. One rejection can block that request for the group. |
 | **`notify-forum-replies`** | Read-only Forum reply watch + **`telegramNotify`**. Template: **`cron/forum_replies_cron.example.md`**. |
-| **`register-keygen-month`** | **00:00 UTC on the 1st.** Walk `keyGenIds` one at a time. Fee token (USDC by default) or CTM, unless that KeyGen's groupId already has veCTM. Skill **`keygen-month-register`**. Template: **`cron/keygen_month_register.example.md`**. |
+| **`register-keygen-month`** | **00:00 UTC on the 1st.** Walk `keyGenIds` one at a time. Fee token (USDC by default) or CTM, unless that KeyGen's groupId already has veCTM. A waived group also includes the other secp256k1 KeyGens in that GroupId. Skill **`keygen-month-register`**. Template: **`cron/keygen_month_register.example.md`**. |
 
 ## Instant Join hook
 
