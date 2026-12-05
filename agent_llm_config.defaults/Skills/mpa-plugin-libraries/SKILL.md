@@ -321,6 +321,7 @@ Each line is `exportName` — what it does. Names in parentheses are the inputs 
 - `deriveFetchOpenOrdersSummary` — Open Derive orders for a subaccountId. Follow with cancel/replace. (subaccountId)
 - `deriveFetchOptionChainAgentSummary` — Compact Derive expiry ladder for a currency (counts + min/max strike per YYYYMMDD). Does not dump every instrument. Then ctm_derive_fetch_tickers for that expi… (currency)
 - `deriveFetchOptionUnderlyingsSummary` — Option underlyings from the live risk universes, including RWA names. Pass a currency into ctm_derive_fetch_option_chain. Settlement is display text, not an or…
+- `deriveFetchOrderHistorySummary` — Orders placed on one Derive subaccount, including open, filled, cancelled, and expired. Options and perps share the list; the instrument name distinguishes the… (subaccountId)
 - `deriveFetchPendingDepositsSummary` — Poll public/get_pending_deposits for the KeyGen wallet. credited:false means wait; then call fetch_subaccounts. First deposit is L1, Socket (ETH/OP/Base/Arb),…
 - `deriveFetchPerpMarketsSummary` — Perp markets from the live risk universes, split into crypto and RWA by universe name. Includes manager ids for standard vs portfolio margin. No leverage sette…
 - `deriveFetchPortfolioSummary` — Derive private/get_subaccount portfolio for a funded subaccountId. (subaccountId)
@@ -328,7 +329,7 @@ Each line is `exportName` — what it does. Names in parentheses are the inputs 
 - `deriveFetchRiskUniversesSummary` — List Derive risk universes (manager_id + collaterals). Required before the first deposit. Pick a manager that lists ETH options and USDC (or the row currency).
 - `deriveFetchSubaccountsSummary` — List Derive subaccount ids for the KeyGen executor. Empty list returns funded:false and notes to deposit from a fundable logo row (L1 / Socket / HYPE vault). T…
 - `deriveFetchTickersSummary` — ATM strike/premium ladder for one Derive expiry (bid/ask/mark). expiryDate is YYYYMMDD — string or number. Default ~9 strikes around index; pass ladder:"all" f… (currency, expiryDate)
-- `deriveFetchTradesSummary` — Recent Derive fills for a subaccount. fee is the charge taken on that fill. Opening and closing are separate fills. This is not the estimate returned when an o… (subaccountId)
+- `deriveFetchTradesSummary` — Fills for one Derive subaccount, options and perps together. page starts at 1 and pageSize defaults to 10. fee is the charge taken on that fill. Opening and cl… (subaccountId)
 - `deriveGetRfqs` — private/get_rfqs. (subaccountId)
 - `deriveHedgeBookSummary` — Option delta plus the existing perp, and the residual perp that reaches targetDelta (default 0). Below one step it returns the numbers and no order size. (subaccountId, currency)
 - `deriveMarginSimulation` — private/get_margin, or public/get_margin when marginType is SM or PM2. Position deltas can mix an option and a perp.
