@@ -1155,9 +1155,21 @@ rules:
         - mpaplugins
     hint: |
       Operator wants an existing plugin found, installed, loaded, added, or published. The host loads
-      mpa-plugin-author and mpa-plugin-review. Search the index with agent_search_plugins, then
-      agent_install_plugin for the name they gave. Show the review recommendation, and wait for an
-      explicit yes before agent_enable_plugin. Do not write a new package unless they asked for one.
-      Do not publish unless they asked. A plugin name that contains perp, candles, or ohlcv is still
-      this install. Do not fetch OHLCV or load a DeFi protocol for it.
+      mpa-plugin-author and mpa-plugin-review.
+      Publish: agent_create_plugin_new_version is already on this turn. It is a native tool, not a
+      Continuum catalog tool. Do not call search_continuum_tools, list_tool_groups, or
+      activate_tool_group to find it. When the message includes a public https://github.com/owner/name
+      URL and a 40-character commit, call agent_create_plugin_new_version once now. Pass name, version
+      v1.0.0 for a first release, repository, commit, and path. Do not call agent_export_plugin_for_github.
+      Do not read the plugin file by file. Do not ask them to download, commit, or say go. If they have
+      not given a repository and commit, ask for one reply that starts with "Publish the plugin <name>"
+      and includes the URL, the full commit, and the path. Call agent_export_plugin_for_github only when
+      they say the plugin is not in a public repository yet. That download is an archive of the folder.
+      They commit the extracted folder. They do not commit the .tar.gz. If the folder is already on
+      GitHub, they do not download or commit again.
+      Install: search the index with agent_search_plugins, then agent_install_plugin for the name they
+      gave. Show the review recommendation, and wait for an explicit yes before agent_enable_plugin.
+      Do not write a new package unless they asked for one. Do not publish unless they asked. A plugin
+      name that contains perp, candles, or ohlcv is still this install. Do not fetch OHLCV or load a
+      DeFi protocol for it.
     modes: [interactive]
