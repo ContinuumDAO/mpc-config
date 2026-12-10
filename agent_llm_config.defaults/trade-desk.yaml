@@ -113,8 +113,9 @@ universal:
   # 7 reaches an extreme more often than 14.
   # rsiOversold and rsiOverbought are the momentum zone limits and the divergence
   # RSI extremity edges (wider than 30 / 70).
-  # MACD lengths replace 12 / 26 / 9. macdCrossLookbackBars counts a cross
-  # within that many bars, not only on the current bar.
+  # MACD lengths replace 12 / 26 / 9 for analyze_momentum only.
+  # analyze_macd_crossover uses the macdCrossover section (plugin 12 / 26 / 9).
+  # macdCrossLookbackBars counts a cross within that many bars, not only on the current bar.
   rsiPeriod: 7
   rsiOversold: 40
   rsiOverbought: 60
@@ -264,6 +265,22 @@ classicPatterns:
   # After a break, the stop sits this same percent back through the broken line.
   # This is not retestTolerancePct (that one is a fraction of the post-break move).
   breakTolerancePct: 0.1
+
+# ---------------------------------------------------------------------------
+# macdCrossover — analyze_macd_crossover
+# ---------------------------------------------------------------------------
+# The trade-bot-macd-uniswap rule. Injected only into analyze_macd_crossover.
+# analyze_momentum keeps universal macdFastPeriod / macdSlowPeriod / macdSignalPeriod.
+# Library fallbacks match these values when the block is absent.
+# Bullish entry: MACD crosses above the signal while MACD is below zero, after
+# at least pullbackBars bars below zero. Bearish entry is the mirror above zero.
+# crossLookback 0 means the cross must be on the last bar.
+macdCrossover:
+  fastPeriod: 12
+  slowPeriod: 26
+  signalPeriod: 9
+  pullbackBars: 2
+  crossLookback: 0
 
 # ---------------------------------------------------------------------------
 # llmFallback — when set, skip the fast path and run trade-defaults skill via LLM
