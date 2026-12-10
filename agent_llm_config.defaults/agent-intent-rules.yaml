@@ -1189,3 +1189,24 @@ rules:
       load_defi_protocol, get_defi_protocol_skill, search_continuum_tools, activate_tool_group,
       agent_read_file, or agent_grep to place the order.
     modes: [cron]
+
+  - id: hyperliquid_trade_bot_orders
+    tier: work
+    match:
+      anySubstring:
+        - perp_trade_decision
+        - trade-bot-hyperliquid-perp
+    boostGroups: [defi:hyperliquid:orders, defi:hyperliquid:trading]
+    hint: |
+      This cron places Hyperliquid perpetual orders from perp_trade_decision.
+      The order tools are already on this turn in defi:hyperliquid:orders and
+      defi:hyperliquid:trading. The KeyGen id is already in the message.
+      Do not call get_preferred_key_gen.
+      After the decision tool returns, build each actions entry in order.
+      A close is the cancel, then the other cancel, then
+      continuum__ctm_hyperliquid_build_close_multisign.
+      Check each sign once, then build the next action. The close build is part of this turn.
+      Do not call ctm_hyperliquid_fetch_positions, ctm_hyperliquid_fetch_open_orders,
+      search_continuum_tools, activate_tool_group, load_defi_protocol, agent_read_file, or agent_grep
+      to place the order.
+    modes: [cron]
