@@ -259,12 +259,28 @@ classicPatterns:
   # Default retest.
   entryMode: retest
   # While price is inside the pattern: wait for a break, or bounce the near edge.
-  # Default none.
+  # insideEntry: bounce | none. Default none.
   insideEntry: none
-  # Percent of price past a boundary before it counts as broken. 0.1 = 0.1%.
-  # After a break, the stop sits this same percent back through the broken line.
+  # How far a close must clear a boundary before the pattern counts as broken.
+  # breakToleranceMode: price | atr.
+  #   price — percent of that boundary's price (0.1 = 0.1%). breakTolerancePct allowed 0–5.
+  #   atr   — percent of one ATR bar (universal.entryProximityAtrPeriod, default 14).
+  #           breakTolerancePct allowed 0–300.
+  # Suggested: price 0.1, or atr 25 (about a quarter of one ATR).
   # This is not retestTolerancePct (that one is a fraction of the post-break move).
+  breakToleranceMode: price
   breakTolerancePct: 0.1
+  # After a break, the stop sits this far back through the broken line. The limit stays on the line.
+  # breakStopMode: price | atr. Same meanings as breakToleranceMode.
+  # breakStopPct allowed 0–5 when mode is price, and 0–300 when mode is atr.
+  # Suggested: price 0.5, or atr 100 (one ATR).
+  # When both lines are omitted, the stop copies the break gate's mode and percent.
+  breakStopMode: price
+  breakStopPct: 0.5
+  # Candles used to fit a triangle, including its height for the measured-move target.
+  # The scan uses this many, or the whole candle window passed in, whichever is smaller.
+  # triangleWindowBars allowed 12–2000. Default 100.
+  triangleWindowBars: 100
 
 # ---------------------------------------------------------------------------
 # macdCrossover — analyze_macd_crossover
