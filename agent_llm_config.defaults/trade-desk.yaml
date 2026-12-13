@@ -277,6 +277,14 @@ classicPatterns:
   # When both lines are omitted, the stop copies the break gate's mode and percent.
   breakStopMode: price
   breakStopPct: 0.5
+  # Place the limit only when the last close is within this band of the limit line, above or below.
+  # The limit price stays on the line. The stop stays breakStopPct back through that line.
+  # A close in the middle of the pattern, outside both boundary bands, is not an entry.
+  # limitProximityMode: price | atr. Same meanings as breakToleranceMode.
+  # limitProximityPct allowed 0–5 when mode is price, and 0–300 when mode is atr.
+  # Default price 0.1 (0.1% of the line). ATR alternative 25 (about 0.1% of price when one ATR is about 0.4% of price).
+  limitProximityMode: price
+  limitProximityPct: 0.1
   # Candles used to fit a triangle, including its height for the measured-move target.
   # The scan uses this many, or the whole candle window passed in, whichever is smaller.
   # triangleWindowBars allowed 12–2000. Default 100.
