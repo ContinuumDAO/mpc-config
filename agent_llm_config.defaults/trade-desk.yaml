@@ -289,6 +289,9 @@ classicPatterns:
   # The scan uses this many, or the whole candle window passed in, whichever is smaller.
   # triangleWindowBars allowed 12–2000. Default 100.
   triangleWindowBars: 100
+  # Bars after the right rim that still count as the handle.
+  # Omit this line to allow the longer of 8 bars and one third of that cup.
+  # handleMaxBars allowed 4–500. A set value is that many bars for every cup.
 
 # ---------------------------------------------------------------------------
 # macdCrossover — analyze_macd_crossover
