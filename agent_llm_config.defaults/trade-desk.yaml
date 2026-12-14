@@ -292,6 +292,12 @@ classicPatterns:
   # Bars after the right rim that still count as the handle.
   # Omit this line to allow the longer of 8 bars and one third of that cup.
   # handleMaxBars allowed 4–500. A set value is that many bars for every cup.
+  # A large pattern governs while more than approachFractionNear of its height
+  # is still left before the break line, and no more than approachFractionFar.
+  # Both are fractions of that height. Each must be above 0 and at most 1, and the near line must be below the far line.
+  # Omit either line to keep 0.1 and 0.2.
+  approachFractionNear: 0.1
+  approachFractionFar: 0.2
 
 # ---------------------------------------------------------------------------
 # macdCrossover — analyze_macd_crossover
