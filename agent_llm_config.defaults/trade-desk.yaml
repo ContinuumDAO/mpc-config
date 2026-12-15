@@ -285,10 +285,15 @@ classicPatterns:
   # Default price 0.1 (0.1% of the line). ATR alternative 25 (about 0.1% of price when one ATR is about 0.4% of price).
   limitProximityMode: price
   limitProximityPct: 0.1
-  # Candles used to fit a triangle, including its height for the measured-move target.
+  # Candles used to fit the shorter triangle or wedge. That pattern sets the entry and the stop.
   # The scan uses this many, or the whole candle window passed in, whichever is smaller.
+  # The scan also fits the full candle window. A pattern longer than half that window sets the target and does not open.
   # triangleWindowBars allowed 12–2000. Default 100.
   triangleWindowBars: 100
+  # A boundary whose net change stays within this fraction of the fit window's high-to-low
+  # range still counts as flat. A spike beyond that band is left off the line.
+  # flatRangeFraction allowed above 0 and at most 0.5. Default 0.08.
+  flatRangeFraction: 0.08
   # Bars after the right rim that still count as the handle.
   # Omit this line to allow the longer of 8 bars and one third of that cup.
   # handleMaxBars allowed 4–500. A set value is that many bars for every cup.
