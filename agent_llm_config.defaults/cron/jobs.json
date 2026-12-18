@@ -91,6 +91,18 @@
         "tz": "UTC"
       },
       "message": "You are a non-interactive automated task. Do NOT ask the user any questions. Do everything autonomously.\n\nLoad the skill fetch-ohlcv-candles once. If it is already in this turn, do not call agent_load_skill again. A second identical load ends the turn before the tool runs.\n\nCall plugin_fetch_ohlcv_candles_fetch_ohlcv_candles once. It reads the plugin YAML and writes user_folder/data/databases/ohlcv.sqlite. Do not call ctm_hyperliquid_fetch_ohlcv, ctm_derive_fetch_ohlcv, ctm_arcus_fetch_ohlcv, ctm_gmx_fetch_ohlcv, ctm_uniswap_v4_fetch_ohlcv, load_defi_protocol, or agent_load_mcp_server. Do not spawn a sub-agent. Do not sign.\n\nThe tool result lists gaps, failures, and any source with enabled false. A failed fetch does not stop the other sources. Do not retry a source that failed. End by telling the user each failure: source and reason, including a missing API key or a venue that did not answer. Then list the fillable gaps still waiting: series, start, end, and missing bars. Name any expired holes it left alone. Name any source that was left off. If every enabled series is current and there is no fillable gap and no failure, say that the candle database is up to date."
+    },
+    {
+      "name": "hyperliquid-orderbook",
+      "enabled": false,
+      "omitHistory": true,
+      "timeoutSec": 210,
+      "schedule": {
+        "kind": "cron",
+        "expr": "1,31 * * * *",
+        "tz": "UTC"
+      },
+      "message": "You are a non-interactive automated task. Do NOT ask the user any questions. Do everything autonomously.\n\nLoad the skill hyperliquid-orderbook once. If it is already in this turn, do not call agent_load_skill again.\n\nRead /app/agent_llm_config/trade-desk.yaml with one command: grep -E '^[ \\t]*[A-Za-z][A-Za-z0-9]*:' /app/agent_llm_config/trade-desk.yaml. Call plugin_hyperliquid_orderbook_refresh_orderbook once. Pass invalidationOffsetMode and invalidationOffsetPct from that file. Do not invent them. Do not pass a separate startAtrPct.\n\nDo not sign. Do not call perp_trade_decision. Do not open or close a position.\n\nIf the tool skips, quote its note. That note is already sent to KeyGen and Telegram. If the tool writes the book, say how many wallets answered and the ATR percent it stored. No take-profit orders is still a success. If it does not write and it did not skip, quote the error and stop."
     }
   ]
 }
