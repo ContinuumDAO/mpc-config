@@ -580,6 +580,15 @@ Each line is `exportName` — what it does. Names in parentheses are the inputs 
 - `stargateFetchDestinations` — List EVM Stargate destinations that share this asset id, including the remote pool and token. Pass allowedChainIds from get_chain_registry so only node chains… (chainId, token)
 - `stargateFetchSendFee` — Quote Stargate Taxi quoteOFT and quoteSend. quotedNativeFee is the live LayerZero price. bufferedNativeFee is that quote plus 50% and is what the safe attaches… (chainId, destChainId, token, transferAmountHuman)
 
+### thorchain
+
+`defiModules`: `protocols/evm/thorchain`
+
+- `buildEvmMultisignBodyThorchainSwapFromMcp` — Create and submit a THORChain router swap from an EVM chain (1, 56, 43114, 8453). Re-quotes immediately. Wraps native gas when the pool only lists the wrapped… (chainId, token, transferAmountHuman, toAsset, destination)
+- `thorchainBitcoinSwapSubmittedBySdk` — Create a Bitcoin THORChain swap sign request. Output order is the Asgard vault, change back to the sender, then the OP_RETURN memo. Destinations are ETH.ETH, B… (amount, unit, toAsset)
+- `thorchainFetchPoolsForMcp` — List available THORChain pools. Read-only.
+- `thorchainFetchQuote` — Quote a THORChain swap. Returns the inbound vault, memo, expected out, latest slippage_bps, streaming_slippage_bps, and fees. Does NOT create a sign request. l… (fromAsset, toAsset, amount, destination)
+
 ### trueo
 
 `defiModules`: `protocols/evm/trueo`
