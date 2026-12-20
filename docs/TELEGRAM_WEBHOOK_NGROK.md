@@ -337,11 +337,12 @@ After OHLCV fetch and analysis tools run, mpc-auth sends **numbered option lists
 | Pick analysis / chain / overlay | Tap a button, or reply with a number (`2`) or phrase (`Run analysis #1`) |
 | Trade ideas | Tap **Build #N**, confirm sizing if prompted, then **Confirm build** |
 | Chart / plot | After `plot` / `show chart`, tap **Open chart** (Telegram Mini App — scroll, zoom, live Hyperliquid ticks) |
+| After analysis | The latest reply re-sends **Open chart** and any other current Mini App buttons (**View pattern**, **View image**, **Open figure**, **View market**) so you do not have to scroll back |
 | Chart overlays (Bollinger bands, etc.) | Summary text in chat; full overlay chart in Mini App after plot + apply tools |
 
 ### Interactive chart (Telegram Mini App)
 
-When the agent calls `prepare_chart_from_rows`, mpc-auth stores the `continuum/chart/v1` envelope and sends an **Open chart** button (`web_app`) when your public HTTPS host supports Telegram Mini Apps.
+When the agent calls `prepare_chart_from_rows`, mpc-auth stores the `continuum/chart/v1` envelope and sends an **Open chart** button (`web_app`) when your public HTTPS host supports Telegram Mini Apps. After a later analysis run, the bot sends that **Open chart** button again, together with any other Mini App that is still current for the conversation.
 
 **Free ngrok vs paid ngrok**
 

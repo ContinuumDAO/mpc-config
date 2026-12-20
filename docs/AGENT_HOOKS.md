@@ -348,7 +348,7 @@ All types run your **prompt** plus a formatted event body. Max payload **256 KiB
 
 #### Interactive charts (Telegram Mini App)
 
-After **`prepare_chart*`** tools run in a Telegram hook turn, mpc-auth stores the chart envelope and sends an **Open chart** button (`web_app`). The Mini App loads from the **same public hook host** as webhooks (not Browser HTTPS **:8443**):
+After **`prepare_chart*`** tools run in a Telegram hook turn, mpc-auth stores the chart envelope and sends an **Open chart** button (`web_app`). After a later analysis run, the bot re-sends **Open chart** and any other current Mini App buttons so they appear with the latest reply. The Mini App loads from the **same public hook host** as webhooks (not Browser HTTPS **:8443**):
 
 | Route | Purpose |
 |-------|---------|

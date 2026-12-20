@@ -4623,7 +4623,7 @@ The hook listener binds **`127.0.0.1:18090`** by default (not Browser HTTPS **:8
 
 These routes are served on the **same hook listener** as **`POST /hooks/inbound/{webhookId}`** (default **`127.0.0.1:18090`**). They are **not** on the management port (**8080**) or Browser HTTPS (**8443**). Expose them the same way as inbound webhooks (ngrok sidecar, tunnel, or reverse proxy to **18090**).
 
-When a Telegram hook turn runs **`prepare_chart*`** MCP tools, mpc-auth stores the **`continuum/chart/v1`** envelope in memory and may attach an **Open chart** inline button (`web_app`) whose URL is:
+When a Telegram hook turn runs **`prepare_chart*`** MCP tools, mpc-auth stores the **`continuum/chart/v1`** envelope in memory and may attach an **Open chart** inline button (`web_app`) whose URL is (the same button is sent again after a later analysis run, along with any other current Mini App buttons):
 
 ```text
 https://<public-hook-host>/telegram/chart/<token>
