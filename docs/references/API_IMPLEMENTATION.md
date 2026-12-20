@@ -154,7 +154,7 @@ Authenticated management **POST** bodies that embed **`NodeMgtKeySig`** use this
 
 When **`BrowserHTTPS`** is enabled, the TLS listener requires **`Authorization: Bearer <JWT>`** (**RS256**, **`JWKSURL`**) on the paths listed in **`agentPathRequiresReadJWT`**. Other **`POST`**s on that listener use management-key signatures where documented. The optional **`BrowserLoopbackReadHTTP`** listener follows the same JWT rules when Browser HTTPS is configured.
 
-**JWT-protected agent / read paths** include **`GET /agent/chat`**, **`POST /agent/chat`**, **`POST /agent/chat/cancel`**, **`POST /agent/chat/elicitation`**, **`GET /agent/conversations`**, **`GET /agent/conversations/:id`**, **`DELETE /agent/conversations/:id`**, **`GET /agent/mcp/tools`**, **`POST /agent/plan/start`**, **`POST /agent/plan/mode`**, **`POST /agent/plan/execute`**, **`POST /agent/orchestration/continue`**, cron read routes **`/listCronJobs`**, **`/getCronJob`**, **`/listCronJobRuns`**, webhook read routes **`/listWebhooks`**, **`/getWebhookById`**, **`GET /getTelegramWebhookNgrokGuide`**, **`GET /telegramNgrok/status`**, **`GET /telegramSearch/status`**, **`GET /getKeyGenRailgun`**, **`POST /keyGenRailgunEnsure`**, **`POST /keyGenRailgunScan`**, **`POST /keyGenRailgunFeeQuote`**, **`POST /keyGenRailgunBroadcasters`**, plus node-local Ed25519 sign **`POST /signLocalEd25519Message`** and **`GET /localEd25519PrivateKeyAvailable`** (see those headings). On the **plain management port**, those two routes require a **loopback client** instead of JWT.
+**JWT-protected agent / read paths** include **`GET /agent/chat`**, **`POST /agent/chat`**, **`POST /agent/chat/cancel`**, **`POST /agent/chat/elicitation`**, **`POST /agent/chat/chart-drawings`**, **`GET /agent/conversations`**, **`GET /agent/conversations/:id`**, **`DELETE /agent/conversations/:id`**, **`GET /agent/mcp/tools`**, **`POST /agent/plan/start`**, **`POST /agent/plan/mode`**, **`POST /agent/plan/execute`**, **`POST /agent/orchestration/continue`**, cron read routes **`/listCronJobs`**, **`/getCronJob`**, **`/listCronJobRuns`**, webhook read routes **`/listWebhooks`**, **`/getWebhookById`**, **`GET /getTelegramWebhookNgrokGuide`**, **`GET /telegramNgrok/status`**, **`GET /telegramSearch/status`**, **`GET /getKeyGenRailgun`**, **`POST /keyGenRailgunEnsure`**, **`POST /keyGenRailgunScan`**, **`POST /keyGenRailgunFeeQuote`**, **`POST /keyGenRailgunBroadcasters`**, plus node-local Ed25519 sign **`POST /signLocalEd25519Message`** and **`GET /localEd25519PrivateKeyAvailable`** (see those headings). On the **plain management port**, those two routes require a **loopback client** instead of JWT.
 
 ## Quick Reference: All Endpoints
 
@@ -324,6 +324,7 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`GET /agent/chat`](#get-agentchat) - Load persisted conversation history by `conversationId` (**read JWT** when JWT applies)
 - [`POST /agent/chat/cancel`](#post-agentchatcancel) - Cancel in-flight turn for `conversationId` (**read JWT**)
 - [`POST /agent/chat/elicitation`](#post-agentchatelicitation) - Complete pending MCP elicitation during a stream (**read JWT**)
+- [`POST /agent/chat/chart-drawings`](#post-agentchatchartdrawings) - Save hand-drawn chart lines on the conversation chart (**read JWT**)
 - [`GET /agent/conversations`](#get-agentconversations) - List thread metadata for multi-tab UI (**read JWT**)
 - [`GET /agent/conversations/:id`](#get-agentconversationsid) - Load one thread by id (**read JWT**)
 - [`DELETE /agent/conversations/:id`](#delete-agentconversationsid) - Delete a thread (**read JWT**)
@@ -4861,7 +4862,9 @@ Other providers require **`baseUrl`**. If `baseUrl` ends with `/chat`, Ollama na
 
 **Auth:** Read JWT when applicable (see **`POST /agent/chat`**).
 
-**Response:** `{ "code": 0, "data": { "conversationId", "messages": [ { "role", "content", "createdAt" } ] } }`
+**Response:** `{ "code": 0, "data": { "conversationId", "messages": [ { "role", "content", "createdAt" } ], "lastChartEnvelope"? } }`
+
+When the thread has a chart, **`lastChartEnvelope`** is the persisted `continuum/chart/v1` envelope. Hand-drawn lines are stored on that envelope as **`userDrawings`**.
 
 <a id="post-agentchatcancel"></a>
 #### `POST /agent/chat/cancel`
@@ -4880,6 +4883,31 @@ Other providers require **`baseUrl`**. If `baseUrl` ends with `/chat`, Ollama na
 **Request body:** `{ "conversationId", "elicitationId", "action": "accept"|"decline"|"cancel", "content"?: { ... } }`
 
 **Behavior:** Unblocks the in-flight **`POST /agent/chat`** stream waiting on MCP **`elicitation/create`**.
+
+<a id="post-agentchatchartdrawings"></a>
+#### `POST /agent/chat/chart-drawings`
+
+**Auth:** Read JWT when applicable (same as **`POST /agent/chat`**).
+
+**Request body:**
+```json
+{
+  "conversationId": "<uuid>",
+  "userDrawings": [
+    { "id": "ud_1", "type": "trend", "pointA": { "time": 1700000000, "price": 42000 }, "pointB": { "time": 1700086400, "price": 43000 } },
+    { "id": "ud_2", "type": "horizontal", "price": 42500 },
+    { "id": "ud_3", "type": "vertical", "time": 1700043200 }
+  ]
+}
+```
+
+**`userDrawings`:** array of hand-drawn lines on the conversation chart. Each item needs a non-empty **`id`**. **`type`** is **`trend`**, **`horizontal`**, or **`vertical`**. Trend points use **`time`** (unix seconds or `{ "year", "month", "day" }`) and **`price`**. An empty array clears every hand-drawn line.
+
+**Response `data`:** `{ "conversationId", "userDrawings" }`
+
+**Behavior:** Writes **`userDrawings`** onto the conversation **`lastChartEnvelope`** and persists the thread. Overlay apply/remove keeps existing **`userDrawings`**. A new **`prepare_chart`** / **`prepare_chart_from_rows`** session starts without them. **`GET /agent/chat`** returns the saved lines on **`lastChartEnvelope.userDrawings`**.
+
+**Errors:** **400** if `conversationId` is missing or the conversation has no chart; **404** if the conversation is not found.
 
 <a id="get-agentconversations"></a>
 #### `GET /agent/conversations`

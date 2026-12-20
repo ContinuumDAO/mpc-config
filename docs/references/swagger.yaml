@@ -4095,6 +4095,37 @@ paths:
         schema:
           type: object
           description: Request JSON — see docs/API_IMPLEMENTATION.md
+  /agent/chat/chart-drawings:
+    post:
+      description: Stores hand-drawn trend / horizontal / vertical lines on the conversation lastChartEnvelope. Requires read
+        JWT on Browser HTTPS / loopback when JWT applies. GET /agent/chat returns the saved lines on lastChartEnvelope.userDrawings.
+        See mpc-config docs/references/API_IMPLEMENTATION.md (POST /agent/chat/chart-drawings).
+      consumes:
+      - application/json
+      produces:
+      - application/json
+      tags:
+      - Agent automation
+      summary: Save hand-drawn trend / horizontal / vertical lines on the conversation chart (read JWT)
+      responses:
+        '200':
+          description: OK — saved userDrawings
+          schema:
+            $ref: '#/definitions/node.APIResponseAgentChatChartDrawings'
+        '400':
+          description: conversationId missing or conversation has no chart
+          schema:
+            $ref: '#/definitions/node.APIResponse'
+        '404':
+          description: conversation not found
+          schema:
+            $ref: '#/definitions/node.APIResponse'
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/node.AgentChatChartDrawingsPost'
   /getMSQTTKey:
     get:
       description: MPC node management API — see in mpc-config repo docs/references/API_IMPLEMENTATION.md (GET /getMSQTTKey).
@@ -7063,3 +7094,58 @@ definitions:
         requestId:
           type: string
           description: multiSignRequest id opened by agent_create_plugin_new_version, after the signature exists
+  node.AgentChatChartUserDrawing:
+    type: object
+    description: Hand-drawn chart line. type=trend needs pointA and pointB; type=horizontal needs price; type=vertical needs
+      time.
+    properties:
+      id:
+        type: string
+      type:
+        type: string
+        enum:
+        - trend
+        - horizontal
+        - vertical
+      price:
+        type: number
+      time:
+        description: Unix seconds, or {year, month, day} for daily bars
+      pointA:
+        type: object
+      pointB:
+        type: object
+    required:
+    - id
+    - type
+  node.AgentChatChartDrawingsPost:
+    type: object
+    required:
+    - conversationId
+    - userDrawings
+    properties:
+      conversationId:
+        type: string
+      userDrawings:
+        type: array
+        items:
+          $ref: '#/definitions/node.AgentChatChartUserDrawing'
+        description: Full replacement list. Empty array deletes every hand-drawn line.
+  node.AgentChatChartDrawingsData:
+    type: object
+    properties:
+      conversationId:
+        type: string
+      userDrawings:
+        type: array
+        items:
+          $ref: '#/definitions/node.AgentChatChartUserDrawing'
+  node.APIResponseAgentChatChartDrawings:
+    type: object
+    properties:
+      code:
+        type: integer
+      error:
+        type: string
+      data:
+        $ref: '#/definitions/node.AgentChatChartDrawingsData'
