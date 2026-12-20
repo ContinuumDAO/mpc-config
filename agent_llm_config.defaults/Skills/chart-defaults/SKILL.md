@@ -84,7 +84,7 @@ GMX returns a flat shape (not nested under `ohlcv`):
 }
 ```
 
-Or pass **`rows`** only when you also have fetch **`toolResult`** (preferred). **`options.maxPoints`** (default **400**) caps **on-screen** candle points only — the full fetch window stays in **`meta.loadStatus.barCount`** (see **`meta.windowExpectation`** for interval × lookback). Never slice vendor `toolResult` or re-fetch at a coarser interval because the loaded bar count seems large.
+Or pass **`rows`** only when you also have fetch **`toolResult`** (preferred). **`options.maxPoints`** (default **3000**) caps **on-screen** candle points only — the full fetch window stays in **`meta.loadStatus.barCount`** (see **`meta.windowExpectation`** for interval × lookback). Never slice vendor `toolResult` or re-fetch at a coarser interval because the loaded bar count seems large.
 
 If `prepare_chart_from_rows` fails, read **`reason`** from the tool response and fix the payload — do not switch interval (e.g. 4H) or invent “payload too large” errors.
 

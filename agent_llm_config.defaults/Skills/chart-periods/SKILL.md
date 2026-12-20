@@ -21,9 +21,9 @@ Put window in **`title`** (interval + lookback, e.g. `ETH-PERP 1H — last 7d`).
 
 | Path | Trim candles? |
 |------|----------------|
-| **`prepare_chart_from_rows`** + vendor **`toolResult`** (Hyperliquid, GMX, CMC, CoinGecko execute return, Binance klines JSON) | **Never.** Pass the **full, unmodified** fetch JSON. Chart downsamples for **display** via `maxPoints` (default 400) — that is not deleting history. |
+| **`prepare_chart_from_rows`** + vendor **`toolResult`** (Hyperliquid, GMX, CMC, CoinGecko execute return, Binance klines JSON) | **Never.** Pass the **full, unmodified** fetch JSON. Chart plots up to **3000** points. A longer series is downsampled for **display** via `maxPoints` — that is not deleting history. |
 | **`coingecko__execute`** building `result: bars` inside your script | May `slice(-400)` **only inside execute** when the API returns far more bars than needed — then pass the **whole execute object** as `toolResult`. Do **not** slice again before `prepare_chart_from_rows`. |
-| **`prepare_chart`** with hand-built `series[].data` | May cap at ~400 bars (newest-first) — see **`chart_docs`**. |
+| **`prepare_chart`** with hand-built `series[].data` | May cap at 3000 bars — see **`chart_docs`**. |
 
 **Common requests (vendor fetch — pass full `toolResult`):**
 
