@@ -4619,7 +4619,7 @@ Authorization: Bearer <WEBHOOK_SECRET_*>
 
 The hook listener binds **`127.0.0.1:18090`** by default (not Browser HTTPS **:8443**). There is no built-in public CA-trusted URL; use **[Telegram ngrok sidecar automation](#telegram-ngrok-sidecar-automation)** from the Webhooks panel, or expose **`AgentHookListenPort`** via a relay, tunnel, or operator reverse proxy (see **[`docs/AGENT_HOOKS.md`](../AGENT_HOOKS.md)**).
 
-#### Telegram chart Mini App (hook listener GET routes)
+#### Telegram chart Mini App (hook listener routes)
 
 These routes are served on the **same hook listener** as **`POST /hooks/inbound/{webhookId}`** (default **`127.0.0.1:18090`**). They are **not** on the management port (**8080**) or Browser HTTPS (**8443**). Expose them the same way as inbound webhooks (ngrok sidecar, tunnel, or reverse proxy to **18090**).
 
@@ -4652,13 +4652,40 @@ https://<public-hook-host>/telegram/chart/<token>
 ```json
 {
   "code": 0,
-  "data": { "schema": "continuum/chart/v1", "chart": { "…" }, "live": { "…" } }
+  "data": {
+    "envelope": { "kind": "continuum/chart/v1", "chart": { "…" }, "live": { "…" }, "userDrawings": [] },
+    "miniAppActionsEnabled": true
+  }
 }
 ```
 
-**`data`** is the stored chart envelope (same shape as MCP **`tool_result.chartEnvelope`**). **`Cache-Control: no-store`**.
+**`data.envelope`** is the stored chart envelope (same shape as MCP **`tool_result.chartEnvelope`**), including **`userDrawings`** when the conversation chart has hand-drawn lines. **`data.miniAppActionsEnabled`** is true when paid ngrok Mini App overlay actions are available. **`Cache-Control: no-store`**.
 
 **Errors:** **404** when **`token`** is unknown or expired. **405** for non-GET.
+
+<a id="post-telegram-chart-drawings"></a>
+##### `POST /telegram/chart/{token}/drawings`
+
+**Auth:** None (opaque token). Available even when Mini App overlay actions are disabled.
+
+**Request body:**
+```json
+{
+  "userDrawings": [
+    { "id": "ud_1", "type": "trend", "pointA": { "time": 1700000000, "price": 42000 }, "pointB": { "time": 1700086400, "price": 43000 } },
+    { "id": "ud_2", "type": "horizontal", "price": 42500 },
+    { "id": "ud_3", "type": "vertical", "time": 1700043200 }
+  ]
+}
+```
+
+**`userDrawings`:** full replacement list of hand-drawn lines, same item shape as **`POST /agent/chat/chart-drawings`**. An empty array clears every hand-drawn line.
+
+**Response `data`:** `{ "envelope", "userDrawings" }`
+
+**Behavior:** Writes **`userDrawings`** onto the conversation **`lastChartEnvelope`**, persists the thread, and updates the in-memory Mini App session. Overlay apply/remove keeps existing **`userDrawings`**. A new **`prepare_chart`** / **`prepare_chart_from_rows`** session starts without them. **`GET /telegram/chart/{token}/envelope`** and **`GET /agent/chat`** return the saved lines.
+
+**Errors:** **400** if the body is invalid or the conversation has no chart; **404** if the token or conversation is not found; **405** for non-POST.
 
 <a id="get-telegram-chart-static"></a>
 ##### `GET /telegram/chart/static/{path}`

@@ -358,6 +358,7 @@ If you plot on free ngrok, the bot sends a **text sparkline** and the last few O
 ```text
 GET /telegram/chart/{token}
 GET /telegram/chart/{token}/envelope
+POST /telegram/chart/{token}/drawings
 GET /telegram/chart/static/*
 ```
 

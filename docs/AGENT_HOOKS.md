@@ -354,6 +354,7 @@ After **`prepare_chart*`** tools run in a Telegram hook turn, mpc-auth stores th
 |-------|---------|
 | **`GET /telegram/chart/{token}`** | Full-screen chart HTML (scroll / zoom) |
 | **`GET /telegram/chart/{token}/envelope`** | JSON chart envelope for the viewer |
+| **`POST /telegram/chart/{token}/drawings`** | Save Mini App hand-drawn chart lines |
 | **`GET /telegram/chart/static/*`** | Embedded viewer assets |
 
 **Once per bot:** in **@BotFather** → **Bot Settings** → set **Mini App domain** to your ngrok hostname (e.g. `abc123.ngrok-free.dev`, no path). Optional env override: **`TELEGRAM_WEBAPP_BASE_URL=https://…`**.

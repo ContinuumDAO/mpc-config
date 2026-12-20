@@ -7391,7 +7391,7 @@
                     "Agent hook listener"
                 ],
                 "summary": "GET telegram/chart/{token}/envelope",
-                "description": "JSON chart envelope (continuum/chart/v1) for the Mini App viewer. Served on AgentHookListenAddr:AgentHookListenPort (default 127.0.0.1:18090), not the management port (8080) or Browser HTTPS (8443). Expose via tunnel, relay, or reverse proxy like inbound webhooks. See mpc-config docs/references/API_IMPLEMENTATION.md (Inbound HTTP; Telegram chart Mini App).",
+                "description": "JSON chart envelope (continuum/chart/v1) for the Mini App viewer, including lastChartEnvelope.userDrawings when present. Served on AgentHookListenAddr:AgentHookListenPort (default 127.0.0.1:18090), not the management port (8080) or Browser HTTPS (8443). Expose via tunnel, relay, or reverse proxy like inbound webhooks. See mpc-config docs/references/API_IMPLEMENTATION.md (Inbound HTTP; Telegram chart Mini App).",
                 "produces": [
                     "application/json"
                 ],
@@ -7406,13 +7406,74 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "node.APIResponse with data = chart envelope map",
+                        "description": "node.APIResponse with data.envelope and data.miniAppActionsEnabled",
                         "schema": {
                             "$ref": "#/definitions/node.APIResponse"
                         }
                     },
                     "404": {
                         "description": "Chart not found or expired"
+                    },
+                    "405": {
+                        "description": "Method not allowed"
+                    }
+                }
+            }
+        },
+        "/telegram/chart/{token}/drawings": {
+            "post": {
+                "tags": [
+                    "Agent hook listener"
+                ],
+                "summary": "POST telegram/chart/{token}/drawings",
+                "description": "Save Mini App hand-drawn trend / horizontal / vertical lines on the conversation chart. Auth is the unguessable chart token. Not gated on paid ngrok overlay actions. Served on AgentHookListenAddr:AgentHookListenPort (default 127.0.0.1:18090), not the management port (8080) or Browser HTTPS (8443). Expose via tunnel, relay, or reverse proxy like inbound webhooks. See mpc-config docs/references/API_IMPLEMENTATION.md (Inbound HTTP; Telegram chart Mini App). Canonical behavior: POST /telegram/chart/{token}/drawings.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "parameters": [
+                    {
+                        "name": "token",
+                        "in": "path",
+                        "required": true,
+                        "type": "string",
+                        "description": "Opaque chart session token"
+                    },
+                    {
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "required": [
+                                "userDrawings"
+                            ],
+                            "properties": {
+                                "userDrawings": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/definitions/node.AgentChatChartUserDrawing"
+                                    },
+                                    "description": "Full replacement list. Empty array deletes every hand-drawn line."
+                                }
+                            }
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "node.APIResponse with data.envelope and data.userDrawings",
+                        "schema": {
+                            "$ref": "#/definitions/node.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid body or conversation has no chart"
+                    },
+                    "404": {
+                        "description": "Chart not found, expired, or conversation not found"
                     },
                     "405": {
                         "description": "Method not allowed"
