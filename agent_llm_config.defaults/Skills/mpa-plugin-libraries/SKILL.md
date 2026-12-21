@@ -508,7 +508,8 @@ Each line is `exportName` — what it does. Names in parentheses are the inputs 
 - `buildParadexDepositMultisign` — Ethereum StarkGate deposit of USDC or ETH to the Paradex account of the stark KeyGen. Uses the secp256k1 Ethereum KeyGen. chainId 1 or 11155111. useCustomGas.… (chainId, amountHuman, starkPubKey)
 - `buildParadexModifyOrderMultisign` — SNIP-12 Paradex modify of an open order. stark KeyGen. Needs a cached JWT. Builds the unsigned batch, signs the management envelope, and POSTs /multiSignReques… (chainId, orderId, market, side, size)
 - `buildParadexOnboardingMultisign` — SNIP-12 Paradex onboarding signed by the stark KeyGen. Links the Ethereum KeyGen address. Delivery paradex_onboarding. Do not store a trading private key. Buil… (chainId, ethereumAddress)
-- `buildParadexPerpBracketMultisign` — Paradex perp entry. Optional takeProfit and stopLoss are recorded on the purpose; the signed order is the entry. Builds the unsigned batch, signs the managemen… (chainId, market, side, size)
+- `buildParadexPerpBracketMultisign` — Paradex perp entry plus optional reduce-only TAKE_PROFIT_MARKET and STOP_LOSS_MARKET exits. Long: stop below entry below target. Short: the reverse. Each leg i… (chainId, market, side, size)
+- `buildParadexPerpProtectionMultisign` — Set or replace take-profit and/or stop-loss on an open Paradex perp. Requires an open position and a cached JWT. Places reduce-only TAKE_PROFIT_MARKET and STOP… (chainId, market)
 - `buildParadexPlaceOrderMultisign` — SNIP-12 Paradex order signed by the stark KeyGen (delivery paradex_exchange). Needs a cached JWT from auth. Owner MPC approval is required. Do not store a trad… (chainId, market, side, size)
 - `paradexCancelAllOrders` — Cancel Paradex open orders with the cached JWT. Optional market filter.
 - `paradexCancelOrder` — Cancel one Paradex order with the cached JWT. Auth itself is an MPC stark signature. (orderId)
