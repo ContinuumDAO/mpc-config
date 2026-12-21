@@ -26,7 +26,7 @@ Chart/analysis tools return a clear error when called without data; treat that a
 
 | Kind | Examples | How to enable in this chat | Fetch tool |
 |------|----------|----------------------------|------------|
-| **DeFi protocol** (already on **continuum** MCP) | Hyperliquid, Arcus, GMX, Aave, Uniswap, … | **`continuum__load_defi_protocol`** `{ "protocolId": "hyperliquid" }` — **not** **`agent_load_mcp_server`** | `ctm_<protocol>_fetch_ohlcv` |
+| **DeFi protocol** (already on **continuum** MCP) | Hyperliquid, Paradex, Derive, Arcus, GMX, Aave, Uniswap, … | **`continuum__load_defi_protocol`** `{ "protocolId": "hyperliquid" }` — **not** **`agent_load_mcp_server`** | `ctm_<protocol>_fetch_ohlcv` |
 | **Optional catalog MCP server** | `coinmarketcap-public`, `coinbase-public`, `coingecko`, `binance`, `financial-modeling-prep`, `alpaca`, `equibles`, `koinju`, `technical-indicators`, … | **`continuum__agent_load_mcp_server`** `{ "serverId": "…" }` after operator choice | `coinmarketcap-public__*`, `coinbase-public__*`, `coingecko__*`, `binance__*`, `financial-modeling-prep__*`, `alpaca__*`, `equibles__*`, `koinju__*`, … |
 
 **Hyperliquid is a DeFi protocol, not an MCP `serverId`.**  
@@ -48,7 +48,7 @@ Use **`list_mcp_servers`** → **`activeServers`** before loading. Match **`serv
 
 ## Load DeFi protocols before fetch (DeFi sources only)
 
-When the operator asks for **candles, a chart, or realized volatility** and names **Hyperliquid**, **Arcus**, **GMX**, or another DeFi venue:
+When the operator asks for **candles, a chart, or realized volatility** and names **Hyperliquid**, **Paradex**, **Derive**, **Arcus**, **GMX**, or another DeFi venue:
 
 1. **`continuum__list_defi_protocols`** (optional) — confirm `protocolId`.
 2. **`continuum__load_defi_protocol`** `{ "protocolId": "hyperliquid" }` (idempotent).
@@ -76,6 +76,7 @@ If a chosen server is **missing** from **`activeServers`** → tell the operator
 | Operator says | Enable | Fetch |
 |---------------|--------|-------|
 | Hyperliquid, perp, HL | **`load_defi_protocol({ "protocolId": "hyperliquid" })`** | **`ctm_hyperliquid_fetch_ohlcv`** |
+| Paradex, Paradex perp | **`load_defi_protocol({ "protocolId": "paradex" })`** | **`ctm_paradex_fetch_ohlcv`** (symbols like **`BTC-USD-PERP`**) |
 | Arcus, perp, Robinhood Chain | **`load_defi_protocol({ "protocolId": "arcus" })`** | **`ctm_arcus_fetch_ohlcv`** (chain **4663**) |
 | Arcus spot Stock Tokens | **`load_defi_protocol({ "protocolId": "arcus" })`** | **`ctm_arcus_spot_fetch_ohlcv`** (chain **4663**) |
 | GMX | **`load_defi_protocol({ "protocolId": "gmx" })`** | **`ctm_gmx_fetch_ohlcv`** |
@@ -185,6 +186,7 @@ Keeps KeyGen context lean — analysis prose in one task, chart JSON in another.
 | Equibles | Static — use **`GetLatestPrices`** / **`GetLiveQuote`** as tools; no chart poller (shared daily quota) |
 | Other third-party klines | Static unless a live adapter exists |
 | Hyperliquid / DeFi | Full fetch JSON; node may bind perp live |
+| Paradex | Full fetch JSON (`dataSource: "paradex"`) → **`paradex.ticker`** |
 
 ## Adding future sources
 

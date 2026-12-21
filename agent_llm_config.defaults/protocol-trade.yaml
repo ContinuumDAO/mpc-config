@@ -144,6 +144,21 @@ protocols:
     purposeSuffix:
       default: "derive perp"
 
+  # --- Paradex (perps; stark KeyGen signs, Ethereum funds) ---------------------
+  paradex:
+    marketKind: perp
+    tif: gtc
+    # Default settlement chain for the sign request. Orders use the stark KeyGen.
+    # Auth JWT is cached after Execute of ctm_paradex_build_auth_multisign.
+    targetOffsetPct: 0.1
+    targetOffsetMode: price
+    sizing:
+      mode: fixed
+      fixedSzHuman: "0.05"
+      minSzHuman: "0.001"
+    purposeSuffix:
+      default: "paradex perp"
+
 # ---------------------------------------------------------------------------
 # Examples (commented — copy into protocols.* to try alternatives)
 # ---------------------------------------------------------------------------

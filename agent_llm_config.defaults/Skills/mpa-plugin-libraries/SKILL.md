@@ -499,6 +499,57 @@ Each line is `exportName` — what it does. Names in parentheses are the inputs 
 - `morphoFetchPositionsSummary` — Morpho vault and Blue positions (collateral, borrow, and loan-token supply) for a user. Midnight positions stay on ctm_morpho_fetch_midnight_positions. (user, chainId)
 - `morphoFetchStockMarketsSummary` — Coinbase B20 stock-backed Morpho markets on Base (default 8453). Variable Blue + fixed Midnight. Tickers OK (AAPLc). Not idle stable yield — isolated equity co…
 
+### paradex
+
+`defiModules`: `protocols/evm/paradex`
+
+- `buildParadexAuthMultisign` — SNIP-12 Paradex auth signed by the stark KeyGen. After Execute the node caches the JWT in memory. JWT is not a trading key. Builds the unsigned batch, signs th… (chainId)
+- `buildParadexClosePerpMultisign` — Reduce-only IOC market order that closes a Paradex perp. stark KeyGen. Builds the unsigned batch, signs the management envelope, and POSTs /multiSignRequest. R… (chainId, market, size, side)
+- `buildParadexDepositMultisign` — Ethereum StarkGate deposit of USDC or ETH to the Paradex account of the stark KeyGen. Uses the secp256k1 Ethereum KeyGen. chainId 1 or 11155111. useCustomGas.… (chainId, amountHuman, starkPubKey)
+- `buildParadexModifyOrderMultisign` — SNIP-12 Paradex modify of an open order. stark KeyGen. Needs a cached JWT. Builds the unsigned batch, signs the management envelope, and POSTs /multiSignReques… (chainId, orderId, market, side, size)
+- `buildParadexOnboardingMultisign` — SNIP-12 Paradex onboarding signed by the stark KeyGen. Links the Ethereum KeyGen address. Delivery paradex_onboarding. Do not store a trading private key. Buil… (chainId, ethereumAddress)
+- `buildParadexPerpBracketMultisign` — Paradex perp entry. Optional takeProfit and stopLoss are recorded on the purpose; the signed order is the entry. Builds the unsigned batch, signs the managemen… (chainId, market, side, size)
+- `buildParadexPlaceOrderMultisign` — SNIP-12 Paradex order signed by the stark KeyGen (delivery paradex_exchange). Needs a cached JWT from auth. Owner MPC approval is required. Do not store a trad… (chainId, market, side, size)
+- `paradexCancelAllOrders` — Cancel Paradex open orders with the cached JWT. Optional market filter.
+- `paradexCancelOrder` — Cancel one Paradex order with the cached JWT. Auth itself is an MPC stark signature. (orderId)
+- `paradexFetchAccountHistorySummary` — Paradex account PnL, value, or volume history. Needs a cached JWT.
+- `paradexFetchAccountMarginSummary` — Paradex account margin configuration for one market. Needs a cached JWT. (market)
+- `paradexFetchAccountSummary` — Paradex account margin summary. Needs a cached JWT from ctm_paradex_build_auth_multisign.
+- `paradexFetchBalancesSummary` — Paradex token balances. Needs a cached JWT.
+- `paradexFetchBboSummary` — Public Paradex best bid and offer for one market. (market)
+- `paradexFetchFillsSummary` — Paradex fills. Needs a cached JWT.
+- `paradexFetchFundingPaymentsSummary` — Paradex funding payments for the stark account. Needs a cached JWT.
+- `paradexFetchFundingSummary` — Public Paradex funding history for one market. (market)
+- `paradexFetchImpactPriceSummary` — Average Paradex fill price for a size against the live book. Public. (market, side, size) (market, side, size)
+- `paradexFetchInsuranceSummary` — Public Paradex insurance fund snapshot.
+- `paradexFetchLiquidationsSummary` — Paradex liquidations for the stark account. Needs a cached JWT.
+- `paradexFetchMarginConfigSummary` — Public Paradex system margin configuration.
+- `paradexFetchMarketsHistorySummary` — History of Paradex market specification changes for one market. Public. (market)
+- `paradexFetchMarketSnapshotSummary` — Live Paradex mark, bid, ask, funding, and open interest for one market.
+- `paradexFetchMarketsSummary` — List Paradex markets. Optional assetKind PERP, OPTION, or SPOT, and a query substring.
+- `paradexFetchMarketsSummaryAll` — Live Paradex market summaries for every listed market (market=ALL): mark, bid/ask, funding, open interest.
+- `paradexFetchOhlcvSummary` — OHLCV for a Paradex market from GET /v1/markets/klines. Native resolutions are 1/3/5/15/30/60 minutes; 4h, 1d, and 1w are aggregated from 60-minute bars. Envel…
+- `paradexFetchOpenContextSummary` — Paradex market snapshot plus positions and open orders when a JWT is cached. (market)
+- `paradexFetchOpenOrdersSummary` — Paradex open orders. Needs a cached JWT.
+- `paradexFetchOptionChainSummary` — Compact Paradex option expiry ladder for a currency. Does not dump every instrument. (currency)
+- `paradexFetchOrderBookSummary` — Public Paradex order book for one market. (market)
+- `paradexFetchOrdersHistorySummary` — Paradex order history for the stark account. Needs a cached JWT from auth.
+- `paradexFetchOrderSummary` — One open Paradex order by id. Needs a cached JWT. (orderId)
+- `paradexFetchPerpMarketsSummary` — List Paradex perpetual markets. Symbols look like BTC-USD-PERP.
+- `paradexFetchPositionsSummary` — Paradex open positions. Needs a cached JWT.
+- `paradexFetchSettlementPriceSummary` — Settlement price for a Paradex market that has already settled. Public. Unsettled markets return not found. (market)
+- `paradexFetchSystemConfig` — Paradex system config: starknet chain id, StarkGate bridges, account class hashes. Public.
+- `paradexFetchSystemState` — Public Paradex system state and server time.
+- `paradexFetchSystemStatsSummary` — Public Paradex exchange stats.
+- `paradexFetchTradebustsSummary` — Paradex tradebusts for the stark account. Needs a cached JWT.
+- `paradexFetchTradesSummary` — Public Paradex trade tape for one market. (market)
+- `paradexFetchTransactionsSummary` — Paradex account transactions. Needs a cached JWT.
+- `paradexFetchTransfersSummary` — Paradex deposits and withdrawals for the stark account. Needs a cached JWT.
+- `paradexFetchVaultsSummary` — Public Paradex vault catalog.
+- `paradexOrderQuoteSummary` — Quote a Paradex order from the live bid or ask. Does not sign. (market, side, size)
+- `paradexResolveAccountSummary` — Compute the Paradex account address from a stark KeyGen public key. Does not sign. (starkPubKey)
+- `paradexSearchMarketsSummary` — Search Paradex markets by symbol or base currency. (query)
+
 ### pendle
 
 `defiModules`: `protocols/evm/pendle`
