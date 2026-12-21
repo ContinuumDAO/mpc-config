@@ -506,16 +506,19 @@ Each line is `exportName` — what it does. Names in parentheses are the inputs 
 - `buildParadexAuthMultisign` — SNIP-12 Paradex auth signed by the stark KeyGen. After Execute the node caches the JWT in memory. JWT is not a trading key. Builds the unsigned batch, signs th… (chainId)
 - `buildParadexClosePerpMultisign` — Reduce-only IOC market order that closes a Paradex perp. stark KeyGen. Builds the unsigned batch, signs the management envelope, and POSTs /multiSignRequest. R… (chainId, market, size, side)
 - `buildParadexDepositMultisign` — Ethereum StarkGate deposit of USDC or ETH to the Paradex account of the stark KeyGen. Uses the secp256k1 Ethereum KeyGen. chainId 1 or 11155111. useCustomGas.… (chainId, amountHuman, starkPubKey)
-- `buildParadexModifyOrderMultisign` — SNIP-12 Paradex modify of an open order. stark KeyGen. Needs a cached JWT. Builds the unsigned batch, signs the management envelope, and POSTs /multiSignReques… (chainId, orderId, market, side, size)
+- `buildParadexModifyOrderMultisign` — SNIP-12 Paradex modify of an open order. stark KeyGen. Needs a cached JWT. Pass triggerPrice when modifying a trigger order. Builds the unsigned batch, signs t… (chainId, orderId, market, side, size)
 - `buildParadexOnboardingMultisign` — SNIP-12 Paradex onboarding signed by the stark KeyGen. Links the Ethereum KeyGen address. Delivery paradex_onboarding. Do not store a trading private key. Buil… (chainId, ethereumAddress)
-- `buildParadexPerpBracketMultisign` — Paradex perp entry plus optional reduce-only TAKE_PROFIT_MARKET and STOP_LOSS_MARKET exits. Long: stop below entry below target. Short: the reverse. Each leg i… (chainId, market, side, size)
-- `buildParadexPerpProtectionMultisign` — Set or replace take-profit and/or stop-loss on an open Paradex perp. Requires an open position and a cached JWT. Places reduce-only TAKE_PROFIT_MARKET and STOP… (chainId, market)
+- `buildParadexPerpBracketMultisign` — Paradex perp entry plus optional reduce-only take-profit and stop-loss exits. Default exits are TAKE_PROFIT_MARKET and STOP_LOSS_MARKET. Pass execMode limit fo… (chainId, market, side, size)
+- `buildParadexPerpProtectionMultisign` — Set or replace take-profit and/or stop-loss on an open Paradex perp. Requires an open position and a cached JWT. Default exits are reduce-only TAKE_PROFIT_MARK… (chainId, market)
 - `buildParadexPlaceOrderMultisign` — SNIP-12 Paradex order signed by the stark KeyGen (delivery paradex_exchange). Needs a cached JWT from auth. Owner MPC approval is required. Do not store a trad… (chainId, market, side, size)
+- `buildParadexTwapMultisign` — SNIP-12 Paradex TWAP algo order signed by the stark KeyGen. Child orders are MARKET, every 30 seconds by default. durationSeconds is 30 to 86400 and a multiple… (chainId, market, side, size, durationSeconds)
+- `paradexCancelAlgoOrder` — Cancel one Paradex TWAP algo order with the cached JWT. (algoId)
 - `paradexCancelAllOrders` — Cancel Paradex open orders with the cached JWT. Optional market filter.
 - `paradexCancelOrder` — Cancel one Paradex order with the cached JWT. Auth itself is an MPC stark signature. (orderId)
 - `paradexFetchAccountHistorySummary` — Paradex account PnL, value, or volume history. Needs a cached JWT.
 - `paradexFetchAccountMarginSummary` — Paradex account margin configuration for one market. Needs a cached JWT. (market)
 - `paradexFetchAccountSummary` — Paradex account margin summary. Needs a cached JWT from ctm_paradex_build_auth_multisign.
+- `paradexFetchAlgoOrdersSummary` — Open Paradex TWAP algo orders. Needs a cached JWT.
 - `paradexFetchBalancesSummary` — Paradex token balances. Needs a cached JWT.
 - `paradexFetchBboSummary` — Public Paradex best bid and offer for one market. (market)
 - `paradexFetchFillsSummary` — Paradex fills. Needs a cached JWT.
@@ -526,7 +529,7 @@ Each line is `exportName` — what it does. Names in parentheses are the inputs 
 - `paradexFetchLiquidationsSummary` — Paradex liquidations for the stark account. Needs a cached JWT.
 - `paradexFetchMarginConfigSummary` — Public Paradex system margin configuration.
 - `paradexFetchMarketsHistorySummary` — History of Paradex market specification changes for one market. Public. (market)
-- `paradexFetchMarketSnapshotSummary` — Live Paradex mark, bid, ask, funding, and open interest for one market.
+- `paradexFetchMarketSnapshotSummary` — Live Paradex mark, bid, ask, mark IV, greeks, funding, and open interest for one market.
 - `paradexFetchMarketsSummary` — List Paradex markets. Optional assetKind PERP, OPTION, or SPOT, and a query substring.
 - `paradexFetchMarketsSummaryAll` — Live Paradex market summaries for every listed market (market=ALL): mark, bid/ask, funding, open interest.
 - `paradexFetchOhlcvSummary` — OHLCV for a Paradex market from GET /v1/markets/klines. Native resolutions are 1/3/5/15/30/60 minutes; 4h, 1d, and 1w are aggregated from 60-minute bars. Envel…
@@ -550,6 +553,7 @@ Each line is `exportName` — what it does. Names in parentheses are the inputs 
 - `paradexOrderQuoteSummary` — Quote a Paradex order from the live bid or ask. Does not sign. (market, side, size)
 - `paradexResolveAccountSummary` — Compute the Paradex account address from a stark KeyGen public key. Does not sign. (starkPubKey)
 - `paradexSearchMarketsSummary` — Search Paradex markets by symbol or base currency. (query)
+- `paradexSetAccountMargin` — Set Paradex CROSS leverage for one market with the cached JWT. ISOLATED is not supported. Auth itself is an MPC stark signature. Do not store a trading session… (market, leverage)
 
 ### pendle
 

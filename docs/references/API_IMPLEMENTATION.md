@@ -4,7 +4,7 @@
 
 The Distributed Auth Management API provides a RESTful interface for managing MPC (Multi-Party Computation) nodes, key generation, signing operations, and system monitoring. The API is implemented using the Gin web framework and follows a consistent response format.
 
-**CGGMP24 / FROST (givre) / Rust:** For **`ecdsaMpcProtocol`** on **`POST /keyGenRequest`**, **`GET /version`** (`cggmp24UpstreamGitRev`, **`givreUpstreamGitRev`**), FROST **ed25519** / **bitcoin-taproot** keygen/sign, **`POST /keyGenEjectRequest`** (secp256k1 CGGMP24, FROST **ed25519**, FROST **bitcoin-taproot**), and export routes **`POST /getEthereumPrivateKey`**, **`POST /getBitcoinPrivateKey`**, **`POST /getEd25519PrivateKey`**, **`POST /getTaprootPrivateKey`**, and optional **`-tags rust`** builds, see **[`CGGMP24_AND_RUST_BUILD.md`](./CGGMP24_AND_RUST_BUILD.md)** and sibling repo **mpc-auth** `docs-internal/FROST_ROADMAP.md`.
+**CGGMP24 / FROST (givre) / Rust:** For **`ecdsaMpcProtocol`** on **`POST /keyGenRequest`**, **`GET /version`** (`cggmp24UpstreamGitRev`, **`givreUpstreamGitRev`**), FROST **ed25519** / **bitcoin-taproot** keygen/sign, CGGMP24 **stark** keygen/sign, **`POST /keyGenEjectRequest`** (secp256k1 CGGMP24, FROST **ed25519**, FROST **bitcoin-taproot**, stark CGGMP24), and export routes **`POST /getEthereumPrivateKey`**, **`POST /getBitcoinPrivateKey`**, **`POST /getEd25519PrivateKey`**, **`POST /getTaprootPrivateKey`**, **`POST /getStarkPrivateKey`**, and optional **`-tags rust`** builds, see **[`CGGMP24_AND_RUST_BUILD.md`](./CGGMP24_AND_RUST_BUILD.md)** and sibling repo **mpc-auth** `docs-internal/FROST_ROADMAP.md`.
 
 ## Architecture
 
@@ -354,7 +354,7 @@ Scanner governance GETs below are on **`ManagementAPIsPort`** and, when **`Scann
 - [`POST /keyGenRequestRetry`](#post-keygenrequestretry) - Retry `KEYGENREQUEST` MQTT to one peer (originator only; requires mgt key)
 - [`POST /keyGenRequestAgree`](#post-keygenrequestagree) - Agree to key generation request (requires mgt key)
 - [`GET /getKeyGenResultById`](#get-getkeygenresultbyid) - Get key generation result by ID
-- [`POST /keyGenEjectRequest`](#post-keygenejectrequest) - Start **multi-agree key eject** (CGGMP24 **secp256k1**, FROST **ed25519**, FROST **bitcoin-taproot**; requires mgt key)
+- [`POST /keyGenEjectRequest`](#post-keygenejectrequest) - Start **multi-agree key eject** (CGGMP24 **secp256k1**, FROST **ed25519**, FROST **bitcoin-taproot**, CGGMP24 **stark**; requires mgt key)
 - [`POST /keyGenEjectAgree`](#post-keygenejectagree) - Vote accept/reject on key eject (requires mgt key; same pattern as `signRequestAgree`)
 - [`GET /listKeyGenEjectRequests`](#get-listkeygenejectrequests) - List in-progress or completed key eject flows for this node
 - [`GET /getKeyGenEjectRequestById`](#get-getkeygenejectrequestbyid) - Get one key eject flow by eject request id
@@ -1632,7 +1632,7 @@ Returns list of allowed key types supported by the node.
 {
   "code": 0,
   "error": "",
-  "data": ["secp256k1", "ed25519", "bitcoin-taproot"]
+  "data": ["secp256k1", "ed25519", "bitcoin-taproot", "stark"]
 }
 ```
 
@@ -1649,15 +1649,16 @@ curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getAllowedKeyTypes"
 
 Nodes only accept key types listed in **`AllowedKeyTypeList`** in `configs.yaml`. FROST types require a **`-tags rust`** mpc-auth image with givre FFI linked.
 
-**Example `configs.yaml` (all three types enabled):**
+**Example `configs.yaml` (all four types enabled):**
 ```yaml
 AllowedKeyTypeList:
   - "secp256k1"
   - "ed25519"
   - "bitcoin-taproot"
+  - "stark"
 ```
 
-After changing `AllowedKeyTypeList`, restart the node so `GET /getAllowedKeyTypes` and `POST /keyGenRequest` pick up the new list. To use Bitcoin Taproot in Multi-Sign Compose, create a **multi-agree** KeyGen with `keyType: "bitcoin-taproot"` (separate from `ed25519`, which targets Solana/Sui/NEAR-style chains).
+After changing `AllowedKeyTypeList`, restart the node so `GET /getAllowedKeyTypes` and `POST /keyGenRequest` pick up the new list. To use Bitcoin Taproot in Multi-Sign Compose, create a **multi-agree** KeyGen with `keyType: "bitcoin-taproot"` (separate from `ed25519`, which targets Solana/Sui/NEAR-style chains). Paradex trades use a **multi-agree** KeyGen with `keyType: "stark"`.
 
 <a id="get-getallowedmsgchecktypes"></a>
 #### `GET /getAllowedMsgCheckTypes`
@@ -2875,7 +2876,7 @@ Operators can persist a single **multi-agree KeyGen request id** (`requestid`, s
 |-------|--------|
 | `keyGenId` | KeyGen request id when stored **and** still eligible (multi-agree, non-ejected, public key present). Empty when nothing is stored or the stored id is no longer valid. |
 | `pubKey` | **`pubkeyhex`** from the keygen result when eligible; empty otherwise. Agents can pass this as **`pubKey`** on **`POST /multiSignRequest`**. |
-| `keyType` | Key type from the keygen request/result (e.g. `secp256k1`, `ed25519`, `bitcoin-taproot`) when eligible; empty otherwise. |
+| `keyType` | Key type from the keygen request/result (e.g. `secp256k1`, `ed25519`, `bitcoin-taproot`, `stark`) when eligible; empty otherwise. |
 
 **Example:**
 ```bash
@@ -5470,7 +5471,7 @@ Creates a new key generation request. **Requires management key authentication.*
 - `nonce` (required): Current nonce from `/getNodeMgtKeyNonce`
 - `sig` (required): Management key signature over the request body (excluding `sig` field)
 - `clientPk` (required): Client public key (128 hex characters)
-- `threshold` (required): Signing quorum **t** — **stored as-is** on the keygen payload. For **secp256k1** (CGGMP24), **ed25519**, and **bitcoin-taproot** (FROST/givre): validate **2 ≤ t ≤ n** (*n* = group size). Multi-agree, signing, and keygen confirmation flows use **MPC quorum = t**.
+- `threshold` (required): Signing quorum **t** — **stored as-is** on the keygen payload. For **secp256k1** (CGGMP24), **stark** (CGGMP24), **ed25519**, and **bitcoin-taproot** (FROST/givre): validate **2 ≤ t ≤ n** (*n* = group size). Multi-agree, signing, and keygen confirmation flows use **MPC quorum = t**.
 - `groupId` (required): Group ID where key generation will occur
 - `msgCheck` (optional): Message check type, default is "multi-agree". Must be in allowed types from `/getAllowedMsgCheckTypes`
 - `keyType` (required): `"secp256k1"` (EVM / CGGMP24 ECDSA), `"ed25519"` (FROST Schnorr), `"bitcoin-taproot"` (FROST BIP-340 Taproot key-path), or `"stark"` (CGGMP24 Stark-curve ECDSA)
@@ -5507,6 +5508,8 @@ curl -X POST $MPC_AUTH_URL:$MANAGEMENT_PORT/keyGenRequest \
 **CGGMP24 secp256k1:** Default for new keys. Signing requires a completed distributed **KeyShare** (aux_info_gen + merge).
 
 **FROST (ed25519 / bitcoin-taproot):** Requires mpc-auth built with **`-tags rust`**. Supports interactive sign and batch sign (via `multiSignRequest`).
+
+**CGGMP24 stark:** Same CGGMP24 stack as secp256k1, on the Stark curve. `pubkeyhex` is uncompressed x||y (128 hex). Signing uses `multiSignRequest`. Paradex SNIP-12 requests set `extraJSON.signRequestKind` to `stark_snip12` and put the typed-data legs in `extraJSON.snip12`. The MPC signs the stored 32-byte digest. The result `signatureformat` is `stark-ecdsa` (`r||s`, no recovery byte).
 
 **Optional recovery:** If a peer never received **`KEYGENREQUEST`** after [`POST /keyGenRequest`](#post-keygenrequest), the initiator may call [`POST /keyGenRequestRetry`](#post-keygenrequestretry) for that peer’s public key (see that section for guards). If the first delivery was processed very recently, MQTT dedupe may drop a duplicate until a later retry or until the short window passes.
 
@@ -5976,7 +5979,7 @@ Returns the **globalNonce** for a keyGen result. The `id` is the keyGen result i
 }
 ```
 
-For keyGen results that are not secp256k1 (e.g. ed25519, bitcoin-taproot), the endpoint returns `globalnonce: 0`, **`keytype`**, empty **`effectiveEcdsaMpcProtocol`**, and **`effectiveSchnorrMpcProtocol`: `"givre"`** when applicable.
+For FROST keyGen results (ed25519, bitcoin-taproot), the endpoint returns `globalnonce: 0`, **`keytype`**, empty **`effectiveEcdsaMpcProtocol`**, and **`effectiveSchnorrMpcProtocol`: `"givre"`**. A **stark** result returns **`keytype`** `stark` and **`effectiveEcdsaMpcProtocol`** `cggmp24`.
 
 **Example:**
 ```bash
@@ -6129,7 +6132,7 @@ Gets all configured GroupIds and their associated keyGen results.
     - `suiaddress`: Sui account address (for ed25519 keys; see [ed25519 derived addresses](#ed25519-derived-addresses))
     - `groupid`: Group ID (redundant but included for convenience)
     - `threshold`: Signing threshold
-    - `keytype`: Key type (`"secp256k1"` or `"ed25519"`)
+    - `keytype`: Key type (`"secp256k1"`, `"ed25519"`, `"bitcoin-taproot"`, or `"stark"`)
 
 **Note:** 
 - `savedata` is excluded for security
@@ -6272,7 +6275,7 @@ Creates a new signing request. **Requires relayer authentication.**
 - `sourceChainID` (optional): Source chain ID for cross-chain operations
 - `destinationChainID` (optional): Destination chain ID (EVM signatures only; stored and returned in `listSignRequests` / `getSignRequestById`)
 - `destinationAddress` (optional): Destination address (EVM signatures only; stored and returned in `listSignRequests` / `getSignRequestById`)
-- `extraJSON` (optional): Arbitrary JSON string for node context; used for **Ed25519** key types (not secp256k1). Stored and returned in `listSignRequests` / `getSignRequestById`.
+- `extraJSON` (optional): Arbitrary JSON string for node context. Stored and returned in `listSignRequests` / `getSignRequestById`. EIP-712 uses `signRequestKind` `eip712`. Paradex SNIP-12 uses `signRequestKind` `stark_snip12` with `snip12` legs. `personal_sign` and Bitcoin transfer metadata also live here.
 - `signatureText` (optional): For EVM/secp256k1, a JSON string with structure `{"signature": "<function signature>", "names": ["<name1>", "<name2>", ...]}` where `signature` is the function selector text (e.g. `transfer(address,uint256)`) and `names` is an array of parameter names in order (one per argument). Example: `{"signature": "transfer(address,uint256)", "names": ["to", "amount"]}`. Other chains: program name or custom text. Stored and returned in `listSignRequests` / `getSignRequestById`.
 - `purpose` (optional): Free text from the creator, max 256 characters; visible to nodes when they list or get the sign request so they can read it before calling `signRequestAgree`
 
@@ -6386,13 +6389,13 @@ Requires **management key authentication** (Ethereum **`NodeMgtKey`** / **`perso
 - `clientSig` (required): Management signature over the canonical JSON body with **`clientSig`** and **`signedMessage`** cleared; see **Management signature** above.
 - `keyList` (required): Array of node keys in the same GroupId that may participate; can be empty array `[]` to use keyList from KeyGenResult
 - `pubKey` (required): Public key (128 hex characters) from key generation (must be multi-agree key)
-- `msgHash` (required for **single**): Keccak256 hash of the message to sign. Omit when using `messageHashes` (batch). **EVM broadcast:** For secp256k1 keys, if the client will build a signed tx and call `eth_sendRawTransaction`, the recovered signer must match the keyGen's `ethereumaddress`. That only holds when the signature is over the **transaction signing hash** (hash of the serialized unsigned EIP-1559/legacy tx). If the client sends a different hash (e.g. only `keccak256(msgRaw)`), the MPC signs it correctly, but using that (r,s,v) on the full tx yields a different recovered address; send the tx signing hash as `msgHash` and use the same nonce/gas when building the signed tx.
+- `msgHash` (required for **single**): 32-byte digest to sign. For secp256k1 this is typically the Keccak256 hash of the message. For **stark** SNIP-12 it is the SNIP-12 digest padded to 32 bytes; mpc-auth signs that prehash as-is. Omit when using `messageHashes` (batch). **EVM broadcast:** For secp256k1 keys, if the client will build a signed tx and call `eth_sendRawTransaction`, the recovered signer must match the keyGen's `ethereumaddress`. That only holds when the signature is over the **transaction signing hash** (hash of the serialized unsigned EIP-1559/legacy tx). If the client sends a different hash (e.g. only `keccak256(msgRaw)`), the MPC signs it correctly, but using that (r,s,v) on the full tx yields a different recovered address; send the tx signing hash as `msgHash` and use the same nonce/gas when building the signed tx.
 - `msgRaw` (optional, **single**): Raw message bytes (hex encoded). Omit for batch.
 - `messageHashes` (optional, **batch**): Array of N message hashes (hex strings), in order. When length ≥ 2, creates a batch request; `msgHash`/`msgRaw` are ignored. Each element must be valid hex.
 - `messageRawBatch` (optional, **batch**): Array of N raw messages (hex encoded) for display/audit. Length must be 0 or equal to `messageHashes` length.
 - `destinationChainID` (required): Destination chain ID for the signed message (EVM signatures only; stored and returned in `listSignRequests` / `getSignRequestById` so the node key knows which chain the signature is destined for)
 - `destinationAddress` (optional): Destination address (EVM signatures only; stored and returned in `listSignRequests` / `getSignRequestById`)
-- `extraJSON` (optional): Arbitrary JSON string for node context; used for **Ed25519** key types (not secp256k1). Stored and returned in `listSignRequests` / `getSignRequestById`. For send-gas requests, the backend merges `sendGas` and `value` into this object before storing. A Bitcoin transfer sets `bitcoinTransfer` inside this string. `bitcoinSecurityCheck: true` opts that transfer into the [optional Bitcoin Core check](#optional-bitcoin-security-check).
+- `extraJSON` (optional): Arbitrary JSON string for node context. Stored and returned in `listSignRequests` / `getSignRequestById`. For send-gas requests, the backend merges `sendGas` and `value` into this object before storing. A Bitcoin transfer sets `bitcoinTransfer` inside this string. `bitcoinSecurityCheck: true` opts that transfer into the [optional Bitcoin Core check](#optional-bitcoin-security-check). EIP-712 uses `signRequestKind` `eip712` and `eip712` legs. Paradex SNIP-12 uses `signRequestKind` `stark_snip12` and `snip12` legs on a **stark** KeyGen.
 - `signatureText` (optional): For EVM/secp256k1, a JSON string with structure `{"signature": "<function signature>", "names": ["<name1>", "<name2>", ...]}` where `signature` is the function selector text (e.g. `transfer(address,uint256)`) and `names` is an array of parameter names in order. Example: `{"signature": "transfer(address,uint256)", "names": ["to", "amount"]}`. Other chains: program name or custom text. Stored and returned in `listSignRequests` / `getSignRequestById`.
 - `purpose` (optional text, **required JSON key for signing**): Free text from the creator, max 256 characters; use `""` when there is no description. Visible to nodes considering `signRequestAgree` (stored and returned in list/get endpoints and `getSignResultById`). Stored as a map in `Purpose`: the creator node key (128 hex) is the key and the purpose text is the value, so the originator is identifiable even when the text is empty. The signed JSON / **`messageToSign`** **always** includes `"purpose"` (see signing rules above). Example response: `"Purpose": { "04a1b2c3...128hex": "Bridge transfer to L2" }`.
 - `sendGas` (optional, **multi-agree gas token only**): Set to `true` for native transfer requests created from the Assets "Send gas" dialog. Included in the signed payload when present. Stored in `ExtraJSON` and propagated; returned in `getSignRequestById` and `listSignRequests` via `ExtraJSON`.
@@ -6719,9 +6722,9 @@ Use `data.batchSignatures[i]` to get the signature for the i-th message (index 0
 **Field Descriptions:**
 - `keylist`: Array of node keys that were selected to participate in signing (filtered to only online nodes)
 - `participatingkeys`: Array of node keys that actually participated in signing (derived from `SigList`, sorted alphabetically). This is the definitive list of nodes that contributed to the signature.
-- `signaturehex` (single): Full signature as hex string (64 bytes = 128 hex chars for both secp256k1 and ed25519)
-- `keytype`: Key type used ("secp256k1" or "ed25519")
-- `signatureformat`: Signature format ("ieee-p1363" for secp256k1, "ed25519" for ed25519)
+- `signaturehex` (single): Full signature as hex string (64 bytes = 128 hex chars for secp256k1, ed25519, bitcoin-taproot, and stark)
+- `keytype`: Key type used (`"secp256k1"`, `"ed25519"`, `"bitcoin-taproot"`, or `"stark"`)
+- `signatureformat`: Signature format (`"ieee-p1363"` for secp256k1, `"ed25519"` for ed25519, `"bip340"` for bitcoin-taproot, `"stark-ecdsa"` for stark)
 - `DestinationChainID`, `DestinationAddress`, `ExtraJSON`, `RejectedBy`, `Purpose`, `Thoughts`, `KeyGenRequestId`: Same as in the sign request; merged from the latest sign request so the result includes this metadata. For **send-gas** (multi-agree native transfer) requests, `ExtraJSON` contains `sendGas` and `value` (wei) so the app can build the native transfer at Execute. `Purpose` is a key/value map (node key → purpose text); see note above and listSignRequests field descriptions. `KeyGenRequestId` is the key generation request ID (keyGenId) for the MPC key.
 - `status`: `"executed"` | `"failed"` | `"shelved"` (originator via `updateSignResultStatusById`). Omitted until set.
 - `transactionhash` / `transactionHash`: Single-tx hash when executed; often last hash for display when batch executed server-side stores per-hash in `batchTransactionHashes`.
@@ -6802,7 +6805,7 @@ curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/listSignRequestsReady?pagenum=0&pagesize=10
 
 **Batch digests (fee bump / raw refresh / skip a leg):** Optional **`messageHashes`** and **`messageRawBatch`** (each length **N**, same as the batch agreed at **`multiSignRequest`**) update the per-leg signing digests and optional raw tx bytes on the **originator** only. **`SIGNREQUESTCONFIRMSUCCESS`** carries the new list so all participating nodes run MPC against the same hashes. Use this when EIP-1559 / legacy fee fields change the unsigned tx (new **keccak** per leg). **Skipping a leg:** set **`messageHashes[i]`** to **`""`** (empty string); that index gets **no** signature slot (at least one index must remain non-empty). **`messageRawBatch`** must be sent with the **same length** as **`messageHashes`** when both are present. **`messageHashes`** / **`messageRawBatch`** are invalid on **single-tx** triggers.
 
-**Automation note (this repo):** **continuum-node-sdk** MCP tools (**`trigger_sign_result`**, **`broadcast_sign_result`**) and **continuumdao-node-app** support two create shapes. **EVM txs:** `POST /multiSignRequest` carries unsigned transaction material (`msgRaw` / `messageRawBatch` + `proposalTxParams`); trigger includes `txParams` / `txParamsBatch` and refreshed `messageHash` / `messageHashes`. **EIP-712:** `extraJSON.signRequestKind` is `eip712` and `extraJSON.eip712` is a non-empty array of typed-data legs; trigger omits all `txParams*` and sends the stored digest (`messageHash` or `messageHashes`). mpc-auth may still accept a **minimal** trigger body (management **`requestId`**, **`nonce`**, **`sig`** only); that path is **not** used by the supported harness automation.
+**Automation note (this repo):** **continuum-node-sdk** MCP tools (**`trigger_sign_result`**, **`broadcast_sign_result`**) and **continuumdao-node-app** support these create shapes. **EVM txs:** `POST /multiSignRequest` carries unsigned transaction material (`msgRaw` / `messageRawBatch` + `proposalTxParams`); trigger includes `txParams` / `txParamsBatch` and refreshed `messageHash` / `messageHashes`. **EIP-712:** `extraJSON.signRequestKind` is `eip712` and `extraJSON.eip712` is a non-empty array of typed-data legs; trigger omits all `txParams*` and sends the stored digest (`messageHash` or `messageHashes`). **Paradex SNIP-12:** `extraJSON.signRequestKind` is `stark_snip12` and `extraJSON.snip12` is a non-empty array of typed-data legs on a **stark** KeyGen; trigger omits all `txParams*` and signs the stored 32-byte digest. After Execute, delivery posts the stark `r,s` signature to Paradex. mpc-auth may still accept a **minimal** trigger body (management **`requestId`**, **`nonce`**, **`sig`** only); that path is **not** used by the supported harness automation.
 
 After trigger, **`GET /getSignRequestById?tx_params=1`** returns the **merged** execute snapshot(s) when present; if the client already sent full **`proposalTxParams`** at **`multiSignRequest`**, **`?tx_params=1`** can still return usable params **before** trigger (proposal only).
 

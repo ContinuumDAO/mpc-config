@@ -409,8 +409,9 @@ paths:
           description: Request JSON — see in mpc-config repo docs/references/API_IMPLEMENTATION.md
   /getAllowedKeyTypes:
     get:
-      description: Returns allowed KeyGen key types from configs.yaml AllowedKeyTypeList (e.g. secp256k1, ed25519, bitcoin-taproot).
-        FROST types require mpc-auth built with -tags rust. See mpc-config docs/references/API_IMPLEMENTATION.md GET /getAllowedKeyTypes.
+      description: Returns allowed KeyGen key types from configs.yaml AllowedKeyTypeList (e.g. secp256k1, ed25519, bitcoin-taproot,
+        stark). FROST types require mpc-auth built with -tags rust. See mpc-config docs/references/API_IMPLEMENTATION.md GET
+        /getAllowedKeyTypes.
       consumes:
       - application/json
       produces:
@@ -1080,7 +1081,7 @@ paths:
         required: false
   /getKeyGenEjectRequestById:
     get:
-      description: 'Get one key eject flow by requestid (secp256k1, ed25519, or bitcoin-taproot). Full detail: mpc-config
+      description: 'Get one key eject flow by requestid (secp256k1, ed25519, bitcoin-taproot, or stark). Full detail: mpc-config
         docs/references/API_IMPLEMENTATION.md (GET /getKeyGenEjectRequestById). Schema: #/definitions/node.KeyGenEjectRequestResult.'
       consumes:
       - application/json
@@ -1268,6 +1269,48 @@ paths:
         required: true
         schema:
           $ref: '#/definitions/node.GetTaprootPrivateKeyPost'
+  /getStarkPrivateKey:
+    post:
+      description: 'Get exported Stark scalar and public key after stark eject. Full detail: mpc-config docs/references/API_IMPLEMENTATION.md
+        (POST /getStarkPrivateKey). Schema: #/definitions/node.GetStarkPrivateKeyPost.'
+      consumes:
+      - application/json
+      produces:
+      - application/json
+      tags:
+      - Key Generation
+      summary: Get exported Stark scalar and public key after stark eject
+      responses:
+        '200':
+          description: 'OK (`code`: 0 in APIResponse)'
+          schema:
+            $ref: '#/definitions/node.APIResponse'
+        '400':
+          description: Validation or eligibility error
+          schema:
+            $ref: '#/definitions/node.APIResponse'
+        '401':
+          description: Invalid management or client signature
+          schema:
+            $ref: '#/definitions/node.APIResponse'
+        '500':
+          description: Server error
+          schema:
+            $ref: '#/definitions/node.APIResponse'
+        '403':
+          description: This node not in keygen KeyList
+          schema:
+            $ref: '#/definitions/node.APIResponse'
+        '404':
+          description: Keygen not found or no export blob on this node
+          schema:
+            $ref: '#/definitions/node.APIResponse'
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/node.GetStarkPrivateKeyPost'
   /getKeyGenResultById:
     get:
       description: get keygen result by id. Response data includes effectiveEcdsaMpcProtocol for secp256k1 (gg18/cggmp24);
@@ -1431,8 +1474,9 @@ paths:
   /multiSignRequest:
     post:
       description: 'Multi-agree keys only. Single-tx (msgHash) or batch (messageHashes length ≥ 2): one agree, one trigger,
-        one SignResult. Each batch leg runs an interactive sign. Supports secp256k1 (CGGMP24), ed25519, and bitcoin-taproot
-        (FROST). See mpc-config docs/references/API_IMPLEMENTATION.md (POST /multiSignRequest).'
+        one SignResult. Each batch leg runs an interactive sign. Supports secp256k1 (CGGMP24), ed25519, bitcoin-taproot (FROST),
+        and stark (CGGMP24 Stark-curve ECDSA). Paradex SNIP-12 uses extraJSON.signRequestKind stark_snip12; trigger omits
+        txParams and signs the stored 32-byte digest. See mpc-config docs/references/API_IMPLEMENTATION.md (POST /multiSignRequest).'
       consumes:
       - application/json
       produces:
@@ -1576,7 +1620,8 @@ paths:
       description: 'Multi-agree: once the MPC quorum (see keygen Threshold semantics in mpc-config docs/references/API_IMPLEMENTATION.md)
         is reached in SigList, triggers SIGNREQUESTCONFIRMSUCCESS and sign workers. Batch-only optional fields **messageHashes**
         / **messageRawBatch** (length N) update per-leg digests on the originator (fee bump); use empty **messageHashes[i]**
-        to skip that leg.'
+        to skip that leg. EIP-712 and Paradex SNIP-12 (extraJSON.signRequestKind stark_snip12) omit txParams and sign the
+        stored digest.'
       consumes:
       - application/json
       produces:
@@ -5140,8 +5185,8 @@ definitions:
       keygenresultstatus:
         type: string
         description: When **ejected**, MPC shares are cleared; use POST /getEthereumPrivateKey or POST /getBitcoinPrivateKey
-          (secp256k1), POST /getEd25519PrivateKey (ed25519), or POST /getTaprootPrivateKey (bitcoin-taproot) for export on
-          this node.
+          (secp256k1), POST /getEd25519PrivateKey (ed25519), POST /getTaprootPrivateKey (bitcoin-taproot), or POST /getStarkPrivateKey
+          (stark) for export on this node.
       ejectedat:
         type: string
         description: UTC time when eject finalized (when status is ejected)
@@ -5196,14 +5241,15 @@ definitions:
       ecdsaMpcProtocol:
         type: string
         description: Optional. secp256k1 only. Omit or "cggmp24" (default) for CGGMP24 ECDSA DKG/sign. Explicit "gg18" is
-          rejected on new keygen (legacy Mongo keys fail closed). Ignored for ed25519 and bitcoin-taproot (FROST via givre).
-          Must be in the management-key signed JSON when sent.
+          rejected on new keygen (legacy Mongo keys fail closed). Ignored for ed25519, bitcoin-taproot (FROST via givre),
+          and stark. Must be in the management-key signed JSON when sent.
       groupId:
         type: string
       keyType:
         type: string
-        description: secp256k1 (EVM ECDSA / CGGMP24), ed25519 (FROST Schnorr), or bitcoin-taproot (FROST BIP-340 Taproot key-path).
-          FROST key types require a rust-tagged mpc-auth build (-tags rust + givre FFI).
+        description: secp256k1 (EVM ECDSA / CGGMP24), ed25519 (FROST Schnorr), bitcoin-taproot (FROST BIP-340 Taproot key-path),
+          or stark (CGGMP24 Stark-curve ECDSA). FROST key types require a rust-tagged mpc-auth build (-tags rust + givre FFI).
+          stark pubkeyhex is uncompressed x||y (128 hex); signatures are r||s with no Ethereum recovery byte.
       msgCheck:
         type: string
       nonce:
@@ -5218,8 +5264,8 @@ definitions:
         type: integer
         description: 'Signing quorum stored on the keygen payload. secp256k1 (CGGMP24, default): literal quorum t; MPC signing
           needs t parties; require 2 ≤ t ≤ n (n = group size). ed25519 and bitcoin-taproot (FROST / givre): literal quorum
-          t; MPC signing needs t parties; require 2 ≤ t ≤ n. Legacy GG18 secp256k1 keys (Mongo only) used polynomial degree
-          d with quorum d+1 — new keygen rejects gg18.'
+          t; MPC signing needs t parties; require 2 ≤ t ≤ n. stark (CGGMP24 Stark-curve ECDSA): same literal quorum t as secp256k1
+          CGGMP24. Legacy GG18 secp256k1 keys (Mongo only) used polynomial degree d with quorum d+1 — new keygen rejects gg18.'
   node.NewGroupRequestAgreePost:
     type: object
     properties:
@@ -5674,10 +5720,10 @@ definitions:
   node.KeyGenEjectRequestPost:
     type: object
     description: 'POST /keyGenEjectRequest. Starts multi-agree eject for a completed keygen (`keyGenId` = keygen request id).
-      Supported key types: secp256k1 (CGGMP24), ed25519 (FROST/givre), bitcoin-taproot (FROST/givre). Requires msgCheck multi-agree.
-      Rejects tx-check, legacy GG18 secp256k1, and already-ejected keygens. Requires management proof: verify with **clientSig**
-      cleared over canonical JSON including **nonce**, **nodeKey**, **keyGenId**, optional **purpose**. Finalization requires
-      mpc-auth built with -tags rust. See mpc-config docs/references/API_IMPLEMENTATION.md.'
+      Supported key types: secp256k1 (CGGMP24), ed25519 (FROST/givre), bitcoin-taproot (FROST/givre), stark (CGGMP24). Requires
+      msgCheck multi-agree. Rejects tx-check, legacy GG18 secp256k1, and already-ejected keygens. Requires management proof:
+      verify with **clientSig** cleared over canonical JSON including **nonce**, **nodeKey**, **keyGenId**, optional **purpose**.
+      Finalization requires mpc-auth built with -tags rust. See mpc-config docs/references/API_IMPLEMENTATION.md.'
     required:
     - nonce
     - clientSig
@@ -5755,7 +5801,7 @@ definitions:
   node.KeyGenEjectRequestResult:
     type: object
     description: One key eject flow returned by GET /listKeyGenEjectRequests and GET /getKeyGenEjectRequestById (secp256k1,
-      ed25519, or bitcoin-taproot multi-agree keygens). Only ejects where this node's key appears in KeyList are listed.
+      ed25519, bitcoin-taproot, or stark multi-agree keygens). Only ejects where this node's key appears in KeyList are listed.
     properties:
       requestid:
         type: string
@@ -6142,6 +6188,9 @@ definitions:
         type: string
       extraJSON:
         type: string
+        description: Optional JSON string stored on the sign request. EIP-712 uses signRequestKind eip712. Paradex SNIP-12
+          uses signRequestKind stark_snip12 and extraJSON.snip12[]. personal_sign and Bitcoin transfer metadata also live
+          here.
       signatureText:
         type: string
       purpose:
@@ -7192,3 +7241,25 @@ definitions:
         type: string
       data:
         $ref: '#/definitions/node.AgentChatChartDrawingsData'
+  node.GetStarkPrivateKeyPost:
+    type: object
+    description: POST /getStarkPrivateKey. Returns the Stark scalar, uncompressed public key x||y, and starkPubKeyX after
+      successful CGGMP24 stark eject. Requires management proof (nonce, clientSig with clientSig cleared, nodeKey). Caller
+      node must be in the keygen **KeyList**; keygen **keytype** must be **stark**; **keygenresultstatus** must be **ejected**
+      on this node.
+    required:
+    - nonce
+    - clientSig
+    - nodeKey
+    - keyGenId
+    properties:
+      nonce:
+        type: integer
+      clientSig:
+        type: string
+      nodeKey:
+        type: string
+        description: Required 128-hex MPC node id binding
+      keyGenId:
+        type: string
+        description: Keygen request id
