@@ -269,6 +269,7 @@ AllowedKeyTypeList:
   - "secp256k1"
   - "ed25519"
   - "bitcoin-taproot"
+  - "stark"
 
 # Allowed message check types
 # Types of message validation that can be performed

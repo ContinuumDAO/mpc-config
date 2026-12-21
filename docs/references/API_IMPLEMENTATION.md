@@ -76,6 +76,7 @@ For **ejected** keys ([`POST /keyGenEjectRequest`](#post-keygenejectrequest)), [
 | **`secp256k1`** (CGGMP24) | [`POST /getEthereumPrivateKey`](#post-getethereumprivatekey), [`POST /getBitcoinPrivateKey`](#post-getbitcoinprivatekey) |
 | **`ed25519`** (FROST/givre) | [`POST /getEd25519PrivateKey`](#post-geted25519privatekey) |
 | **`bitcoin-taproot`** (FROST/givre) | [`POST /getTaprootPrivateKey`](#post-gettaprootprivatekey) |
+| **`stark`** (CGGMP24) | [`POST /getStarkPrivateKey`](#post-getstarkprivatekey) |
 
 On [`GET /listKeyGenRequests`](#get-listkeygenrequests) / [`GET /getKeyGenRequestById`](#get-getkeygenrequestbyid), the request row’s effective **`status`** is also **`ejected`** when the result row is tombstoned; use **`filter=ejected`** to list those requests.
 
@@ -361,6 +362,7 @@ Scanner governance GETs below are on **`ManagementAPIsPort`** and, when **`Scann
 - [`POST /getBitcoinPrivateKey`](#post-getbitcoinprivatekey) - After eject: read exported **Bitcoin mainnet compressed WIF** for the same ejected secp256k1 scalar
 - [`POST /getEd25519PrivateKey`](#post-geted25519privatekey) - After eject: read exported **Ed25519 seed** and chain wallet import formats (**ed25519** only)
 - [`POST /getTaprootPrivateKey`](#post-gettaprootprivatekey) - After eject: read exported **Taproot internal key scalar** and P2TR metadata (**bitcoin-taproot** only)
+- [`POST /getStarkPrivateKey`](#post-getstarkprivatekey) - After eject: read exported **Stark scalar** and public key (**stark** only)
 - [`GET /getGlobalNonceByKeyGenId`](#get-getglobalnoncebykeygenid) - Get globalNonce by keyGen result id
 - [`GET /getFeeStatusByKeyGenId`](#get-getfeestatusbykeygenid) - Get MPA wallet fee status (remaining nonces, deposit wei, minimum top-up)
 - [`GET /getNodePrivilegeStatus`](#get-getnodeprivilegestatus) - Get veCTM privilege status used to gate VPN and later privileged services
@@ -1643,6 +1645,7 @@ curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getAllowedKeyTypes"
 - `secp256k1`: EVM ECDSA (CGGMP24 MPC); also yields Bitcoin P2WPKH derived addresses
 - `ed25519`: FROST Schnorr (givre) — Solana, Stellar/Soroban, NEAR, TON, Sui, etc.
 - `bitcoin-taproot`: FROST BIP-340 Taproot key-path (givre); **`bc1p…`** P2TR when derivable
+- `stark`: CGGMP24 Stark-curve ECDSA; `pubkeyhex` is uncompressed x||y (128 hex). Signatures are `(r, s)` with no Ethereum recovery byte.
 
 Nodes only accept key types listed in **`AllowedKeyTypeList`** in `configs.yaml`. FROST types require a **`-tags rust`** mpc-auth image with givre FFI linked.
 
@@ -5470,8 +5473,8 @@ Creates a new key generation request. **Requires management key authentication.*
 - `threshold` (required): Signing quorum **t** — **stored as-is** on the keygen payload. For **secp256k1** (CGGMP24), **ed25519**, and **bitcoin-taproot** (FROST/givre): validate **2 ≤ t ≤ n** (*n* = group size). Multi-agree, signing, and keygen confirmation flows use **MPC quorum = t**.
 - `groupId` (required): Group ID where key generation will occur
 - `msgCheck` (optional): Message check type, default is "multi-agree". Must be in allowed types from `/getAllowedMsgCheckTypes`
-- `keyType` (required): `"secp256k1"` (EVM / CGGMP24 ECDSA), `"ed25519"` (FROST Schnorr), or `"bitcoin-taproot"` (FROST BIP-340 Taproot key-path)
-- `ecdsaMpcProtocol` (optional): **secp256k1 only.** Omit or **`"cggmp24"`** for the default **CGGMP24** ECDSA DKG (Lockness, requires **`-tags rust`** build). Explicit **`"gg18"`** is **rejected** on new keygen (legacy Mongo keys fail closed). **Ignored for `ed25519` and `bitcoin-taproot`**. Invalid values return **400**. Include in the signed JSON when sent.
+- `keyType` (required): `"secp256k1"` (EVM / CGGMP24 ECDSA), `"ed25519"` (FROST Schnorr), `"bitcoin-taproot"` (FROST BIP-340 Taproot key-path), or `"stark"` (CGGMP24 Stark-curve ECDSA)
+- `ecdsaMpcProtocol` (optional): **secp256k1 only.** Omit or **`"cggmp24"`** for the default **CGGMP24** ECDSA DKG (Lockness, requires **`-tags rust`** build). Explicit **`"gg18"`** is **rejected** on new keygen (legacy Mongo keys fail closed). **Ignored for `ed25519`, `bitcoin-taproot`, and `stark`**. Invalid values return **400**. Include in the signed JSON when sent.
 
 **Protocol note:** The choice is persisted on the **`KEYGENREQUEST`** payload (`KeyGenRequestDataPb`) and flows with MQTT/relay so all parties run the same mode. **ed25519** and **bitcoin-taproot** use **FROST via givre** (Lockness); **`ecdsaMpcProtocol`** does not apply.
 
@@ -5633,6 +5636,7 @@ Starts a **multi-agree key eject** so the committee can export the **full privat
 | **`secp256k1`** | **CGGMP24** (`effectiveEcdsaMpcProtocol`: **`cggmp24`**) | 64-hex secp256k1 scalar (same as **`ethereumaddress`** / **`bitcoinp2wpkhmainnet`**) |
 | **`ed25519`** | **FROST/givre** (`effectiveSchnorrMpcProtocol`: **`givre`**) | 32-byte Ed25519 seed (64 hex) |
 | **`bitcoin-taproot`** | **FROST/givre** (`effectiveSchnorrMpcProtocol`: **`givre`**) | Taproot internal key scalar (64 hex; verified against **`taprootinternalpubkeyhex`**) |
+| **`stark`** | **CGGMP24** (`effectiveEcdsaMpcProtocol`: **`cggmp24`**) | 64-hex Stark scalar (verified against uncompressed **`pubkeyhex`**) |
 
 **Eligibility (all types):** **`msgCheck`** on the keygen must be **`multi-agree`**. **Not eligible:** **`tx-check`** keygens; **legacy GG18** secp256k1 keys; keygens already **`ejected`**.
 
@@ -5886,6 +5890,24 @@ curl -X POST "$MPC_AUTH_URL:$MANAGEMENT_PORT/getTaprootPrivateKey" \
   -H "Content-Type: application/json" \
   -d '{"Nonce":43,"Sig":"<management signature>","keyGenId":"KeyGen20260111003720999cf104d0f"}'
 ```
+
+<a id="post-getstarkprivatekey"></a>
+#### `POST /getStarkPrivateKey`
+Returns the **exported Stark scalar** and public key after a successful **CGGMP24 stark** eject. **Requires management key authentication** over **`Nonce`**, **`Sig`** (with **`Sig`** cleared for verification), **`keyGenId`**, and optional **`nodeKey`**.
+
+**Preconditions:** Target keygen **`keytype`** is **`stark`**; this node must appear in the keygen **`keylist`**; stored result must have **`keygenresultstatus`** **`ejected`**; this node must have persisted the encrypted export blob after finalize.
+
+**Request body:** Same shape as [`POST /getEthereumPrivateKey`](#post-getethereumprivatekey) (`keyGenId` identifies the keygen request).
+
+**Success response (`data` fields):**
+
+| Field | Description |
+|-------|-------------|
+| **`privateKeyHex`** | Stark scalar (**64 hex**, no `0x`) |
+| **`publicKeyHex`** | Uncompressed Stark public key **x\|\|y** (**128 hex**) |
+| **`starkPubKeyX`** | x-coordinate / felt public key (**64 hex**) |
+
+Typical errors: same as [`POST /getEd25519PrivateKey`](#post-geted25519privatekey).
 
 <a id="get-getkeygenresultbyid"></a>
 #### `GET /getKeyGenResultById`
