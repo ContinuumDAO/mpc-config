@@ -1337,16 +1337,16 @@ paths:
             $ref: '#/definitions/node.APIResponse'
   /getGlobalNonceByKeyGenId:
     get:
-      description: MPC node management API — see in mpc-config repo docs/references/API_IMPLEMENTATION.md (GET /getGlobalNonceByKeyGenId).
-        Success data includes globalnonce, effectiveEcdsaMpcProtocol, and keytype when the key is not secp256k1 (globalnonce
-        0).
+      description: 'Get globalNonce by keyGen request id. A stark or ed25519 KeyGen reports the same GroupId secp256k1 / veCTM
+        nonce. Full detail: mpc-config docs/references/API_IMPLEMENTATION.md (GET /getGlobalNonceByKeyGenId).'
       consumes:
       - application/json
       produces:
       - application/json
       tags:
       - Key Generation
-      summary: GET getGlobalNonceByKeyGenId
+      summary: Get globalNonce by keyGen request id. A stark or ed25519 KeyGen reports the same GroupId secp256k1 / veCTM
+        nonce.
       responses:
         '200':
           description: OK
@@ -1355,7 +1355,8 @@ paths:
   /getFeeStatusByKeyGenId:
     get:
       description: 'Get MPA wallet fee status by keyGen request id (remaining nonces, deposit wei, required minimum top-up,
-        monthly subscription fee) Full detail: mpc-config docs/references/API_IMPLEMENTATION.md (GET /getFeeStatusByKeyGenId).'
+        monthly subscription fee). A stark or ed25519 KeyGen reports the same GroupId secp256k1 / veCTM allocation. Full detail:
+        mpc-config docs/references/API_IMPLEMENTATION.md (GET /getFeeStatusByKeyGenId).'
       consumes:
       - application/json
       produces:
@@ -1363,7 +1364,7 @@ paths:
       tags:
       - Key Generation
       summary: Get MPA wallet fee status by keyGen request id (remaining nonces, deposit wei, required minimum top-up, monthly
-        subscription fee)
+        subscription fee). A stark or ed25519 KeyGen reports the same GroupId secp256k1 / veCTM allocation.
       responses:
         '200':
           description: OK

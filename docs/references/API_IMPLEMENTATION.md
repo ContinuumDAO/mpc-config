@@ -5507,9 +5507,9 @@ curl -X POST $MPC_AUTH_URL:$MANAGEMENT_PORT/keyGenRequest \
 
 **CGGMP24 secp256k1:** Default for new keys. Signing requires a completed distributed **KeyShare** (aux_info_gen + merge).
 
-**FROST (ed25519 / bitcoin-taproot):** Requires mpc-auth built with **`-tags rust`**. Supports interactive sign and batch sign (via `multiSignRequest`).
+**FROST (ed25519 / bitcoin-taproot):** Requires mpc-auth built with **`-tags rust`**. Supports interactive sign and batch sign (via `multiSignRequest`). An Arcus **ed25519** payload sign sets `extraJSON.signRequestKind` to `payload_sign_ed25519` and `extraJSON.billingKeyGenPubKey` to a same-GroupId secp256k1 KeyGen. Each such signature spends one credit from that **GroupId** secp256k1 / veCTM allocation, including later trading signatures such as place, close, cancel, set-leverage, spot RFQ, and each bracket leg. The node increments that shared secp256k1 nonce once per signature. It does not also increment the ed25519 row.
 
-**CGGMP24 stark:** Same CGGMP24 stack as secp256k1, on the Stark curve. `pubkeyhex` is uncompressed x||y (128 hex). Signing uses `multiSignRequest`. Paradex SNIP-12 requests set `extraJSON.signRequestKind` to `stark_snip12` and put the typed-data legs in `extraJSON.snip12`. The MPC signs the stored 32-byte digest. The result `signatureformat` is `stark-ecdsa` (`r||s`, no recovery byte).
+**CGGMP24 stark:** Same CGGMP24 stack as secp256k1, on the Stark curve. `pubkeyhex` is uncompressed x||y (128 hex). Signing uses `multiSignRequest`. Paradex SNIP-12 requests set `extraJSON.signRequestKind` to `stark_snip12` and put the typed-data legs in `extraJSON.snip12`. The MPC signs the stored 32-byte digest. The result `signatureformat` is `stark-ecdsa` (`r||s`, no recovery byte). A stark KeyGen is not registered on MultiSignAgentWallet. Each stark signature spends one credit from the same **GroupId** secp256k1 / veCTM allocation, including Paradex onboarding, JWT auth, and later trading signatures such as place, modify, close, bracket, protection, and TWAP. The node increments that shared secp256k1 nonce once per signature. It does not also increment the stark row. A later secp256k1 signature, such as a Paradex deposit, is a separate sign request and spends one credit from the same pool.
 
 **Optional recovery:** If a peer never received **`KEYGENREQUEST`** after [`POST /keyGenRequest`](#post-keygenrequest), the initiator may call [`POST /keyGenRequestRetry`](#post-keygenrequestretry) for that peer’s public key (see that section for guards). If the first delivery was processed very recently, MQTT dedupe may drop a duplicate until a later retry or until the short window passes.
 
@@ -5979,7 +5979,7 @@ Returns the **globalNonce** for a keyGen result. The `id` is the keyGen result i
 }
 ```
 
-For FROST keyGen results (ed25519, bitcoin-taproot), the endpoint returns `globalnonce: 0`, **`keytype`**, empty **`effectiveEcdsaMpcProtocol`**, and **`effectiveSchnorrMpcProtocol`: `"givre"`**. A **stark** result returns **`keytype`** `stark` and **`effectiveEcdsaMpcProtocol`** `cggmp24`.
+For **bitcoin-taproot** keyGen results, the endpoint returns `globalnonce: 0`, **`keytype`**, empty **`effectiveEcdsaMpcProtocol`**, and **`effectiveSchnorrMpcProtocol`: `"givre"`**. An **ed25519** result returns **`keytype`** `ed25519` and **`effectiveSchnorrMpcProtocol`** `givre`, and **`globalnonce`** / **`vectmshare`** follow the same GroupId secp256k1 / veCTM allocation that Arcus ed25519 signatures spend. A **stark** result returns **`keytype`** `stark` and **`effectiveEcdsaMpcProtocol`** `cggmp24`, and **`globalnonce`** / **`vectmshare`** follow the same GroupId secp256k1 / veCTM allocation that stark signatures spend.
 
 **Example:**
 ```bash
@@ -6023,7 +6023,7 @@ Returns MPA wallet **fee status** for a secp256k1 keyGen: remaining signature cr
 | `currentmonthlyfeewei` | Frozen monthly fee for this keyGen at registration |
 | `currentoveragefeepernoncewei` | Frozen overage fee per signature for this keyGen |
 
-For non-secp256k1 key types, numeric fields are zero and `registered` is false.
+For **bitcoin-taproot**, numeric fields are zero and `registered` is false. An **ed25519** or **stark** KeyGen reports the same GroupId secp256k1 / veCTM remaining credits that its signatures spend.
 
 **Example:**
 ```bash
@@ -6275,7 +6275,7 @@ Creates a new signing request. **Requires relayer authentication.**
 - `sourceChainID` (optional): Source chain ID for cross-chain operations
 - `destinationChainID` (optional): Destination chain ID (EVM signatures only; stored and returned in `listSignRequests` / `getSignRequestById`)
 - `destinationAddress` (optional): Destination address (EVM signatures only; stored and returned in `listSignRequests` / `getSignRequestById`)
-- `extraJSON` (optional): Arbitrary JSON string for node context. Stored and returned in `listSignRequests` / `getSignRequestById`. EIP-712 uses `signRequestKind` `eip712`. Paradex SNIP-12 uses `signRequestKind` `stark_snip12` with `snip12` legs. `personal_sign` and Bitcoin transfer metadata also live here.
+- `extraJSON` (optional): Arbitrary JSON string for node context. Stored and returned in `listSignRequests` / `getSignRequestById`. EIP-712 uses `signRequestKind` `eip712`. Paradex SNIP-12 uses `signRequestKind` `stark_snip12` with `snip12` legs. Arcus ed25519 payload signs use `signRequestKind` `payload_sign_ed25519` and `billingKeyGenPubKey`. `personal_sign` and Bitcoin transfer metadata also live here.
 - `signatureText` (optional): For EVM/secp256k1, a JSON string with structure `{"signature": "<function signature>", "names": ["<name1>", "<name2>", ...]}` where `signature` is the function selector text (e.g. `transfer(address,uint256)`) and `names` is an array of parameter names in order (one per argument). Example: `{"signature": "transfer(address,uint256)", "names": ["to", "amount"]}`. Other chains: program name or custom text. Stored and returned in `listSignRequests` / `getSignRequestById`.
 - `purpose` (optional): Free text from the creator, max 256 characters; visible to nodes when they list or get the sign request so they can read it before calling `signRequestAgree`
 
@@ -6395,7 +6395,7 @@ Requires **management key authentication** (Ethereum **`NodeMgtKey`** / **`perso
 - `messageRawBatch` (optional, **batch**): Array of N raw messages (hex encoded) for display/audit. Length must be 0 or equal to `messageHashes` length.
 - `destinationChainID` (required): Destination chain ID for the signed message (EVM signatures only; stored and returned in `listSignRequests` / `getSignRequestById` so the node key knows which chain the signature is destined for)
 - `destinationAddress` (optional): Destination address (EVM signatures only; stored and returned in `listSignRequests` / `getSignRequestById`)
-- `extraJSON` (optional): Arbitrary JSON string for node context. Stored and returned in `listSignRequests` / `getSignRequestById`. For send-gas requests, the backend merges `sendGas` and `value` into this object before storing. A Bitcoin transfer sets `bitcoinTransfer` inside this string. `bitcoinSecurityCheck: true` opts that transfer into the [optional Bitcoin Core check](#optional-bitcoin-security-check). EIP-712 uses `signRequestKind` `eip712` and `eip712` legs. Paradex SNIP-12 uses `signRequestKind` `stark_snip12` and `snip12` legs on a **stark** KeyGen.
+- `extraJSON` (optional): Arbitrary JSON string for node context. Stored and returned in `listSignRequests` / `getSignRequestById`. For send-gas requests, the backend merges `sendGas` and `value` into this object before storing. A Bitcoin transfer sets `bitcoinTransfer` inside this string. `bitcoinSecurityCheck: true` opts that transfer into the [optional Bitcoin Core check](#optional-bitcoin-security-check). EIP-712 uses `signRequestKind` `eip712` and `eip712` legs. Paradex SNIP-12 uses `signRequestKind` `stark_snip12` and `snip12` legs on a **stark** KeyGen. Arcus ed25519 payload signs use `signRequestKind` `payload_sign_ed25519` and `billingKeyGenPubKey` on an **ed25519** KeyGen.
 - `signatureText` (optional): For EVM/secp256k1, a JSON string with structure `{"signature": "<function signature>", "names": ["<name1>", "<name2>", ...]}` where `signature` is the function selector text (e.g. `transfer(address,uint256)`) and `names` is an array of parameter names in order. Example: `{"signature": "transfer(address,uint256)", "names": ["to", "amount"]}`. Other chains: program name or custom text. Stored and returned in `listSignRequests` / `getSignRequestById`.
 - `purpose` (optional text, **required JSON key for signing**): Free text from the creator, max 256 characters; use `""` when there is no description. Visible to nodes considering `signRequestAgree` (stored and returned in list/get endpoints and `getSignResultById`). Stored as a map in `Purpose`: the creator node key (128 hex) is the key and the purpose text is the value, so the originator is identifiable even when the text is empty. The signed JSON / **`messageToSign`** **always** includes `"purpose"` (see signing rules above). Example response: `"Purpose": { "04a1b2c3...128hex": "Bridge transfer to L2" }`.
 - `sendGas` (optional, **multi-agree gas token only**): Set to `true` for native transfer requests created from the Assets "Send gas" dialog. Included in the signed payload when present. Stored in `ExtraJSON` and propagated; returned in `getSignRequestById` and `listSignRequests` via `ExtraJSON`.
