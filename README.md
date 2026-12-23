@@ -72,7 +72,7 @@ curl -fsSL "https://raw.githubusercontent.com/ContinuumDAO/mpc-config/main/scrip
 
 Systemd helpers are installed by default (`--no-systemd` to skip). Full flags: **`./scripts/install-node-debian-ubuntu.sh --help`** or **`./scripts/install-node-arch.sh --help`**.
 
-Then attach at [https://mpa.continuumdao.org](https://mpa.continuumdao.org) — loopback ports **3333 / 8080 / 18080 / 8446** only; one node at a time from this PC. See [Attach your node](https://docs.continuumdao.org/ContinuumDAO/MPAWallet/AttachYourNode).
+Then SSH-tunnel loopback ports **3333 / 8080 / 18080 / 8446** and attach in the node-hosted app at `http://127.0.0.1:3333`. [https://mpa.continuumdao.org](https://mpa.continuumdao.org) shows the tunnel command. One node at a time from this PC. See [Attach your node](https://docs.continuumdao.org/ContinuumDAO/MPAWallet/AttachYourNode).
 
 Frontend integrators: **`tools/provision-command.js`**. Tests: **`node tools/provision-command.test.js`**.
 
@@ -82,7 +82,7 @@ Frontend integrators: **`tools/provision-command.js`**. Tests: **`node tools/pro
 
 **Not** the VPS curl script. No `mpcnode` OS user. Canonical clone: **`~/mpc-config`** (WSL home on Windows; macOS home).
 
-**Primary path:** install **Docker Desktop**, enable **Extensions**, install **Continuum Node** (`continuumdao/continuum-node-installer`). Enter management key and **public** WAN IPv4, click **Install**. Then attach at [mpa.continuumdao.org](https://mpa.continuumdao.org) (**Node hosted app (local PC)**).
+**Primary path:** install **Docker Desktop**, enable **Extensions**, install **Continuum Node** (`continuumdao/continuum-node-installer`). Enter management key and **public** WAN IPv4, click **Install**. Then open the node-hosted app at `http://127.0.0.1:3333` (**Node hosted app (local PC)**). [mpa.continuumdao.org](https://mpa.continuumdao.org) can hand you off to that local app.
 
 | Platform | Guide |
 |----------|--------|
