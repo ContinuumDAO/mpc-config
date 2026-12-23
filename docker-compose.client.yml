@@ -46,6 +46,8 @@ services:
       MPC_AUTH_VPN_STATE_FILE: /var/lib/mpc-auth-docker/vpn-state.json
       MPC_AUTH_VPN_EGRESS_PENDING_FILE: /var/lib/mpc-auth-docker/pending-vpn-egress.json
       MPC_AUTH_VPN_EGRESS_STATE_FILE: /var/lib/mpc-auth-docker/vpn-egress-state.json
+      MPC_AUTH_SSH_ACCESS_PENDING_FILE: /var/lib/mpc-auth-docker/pending-ssh-access.json
+      MPC_AUTH_SSH_ACCESS_STATE_FILE: /var/lib/mpc-auth-docker/ssh-access-state.json
       MPC_AUTH_TELEGRAM_NGROK_PENDING_FILE: /var/lib/mpc-auth-docker/pending-telegram-ngrok.json
       MPC_AUTH_TELEGRAM_NGROK_STATE_FILE: /var/lib/mpc-auth-docker/telegram-ngrok-state.json
       MPC_AUTH_BITCOIN_CORE_PENDING_FILE: /var/lib/mpc-auth-docker/pending-bitcoin-core.json
@@ -62,10 +64,6 @@ services:
       - "127.0.0.1:8080:8080" # Management API — localhost only; SSH tunnel for admin
       - "18080:18080" # Public discovery (PublicDiscoveryPort; DAO app NODE_DISCOVERY_PORT)
       - "18081:18081" # ScannerRelayerPort (c3caller-scanner governance GETs + relayer POSTs; required, distinct from 18080)
-      - "8443:8443"   # Browser HTTPS (DAO app)
-      # Optional: loopback read HTTP (mpc-auth BrowserLoopbackReadHTTP) — same JWT routes without TLS in browser (SSH tunnel).
-      # Uncomment when configs.yaml sets BrowserLoopbackReadHTTP.Port (match host port to config, bind loopback only):
-      # - "127.0.0.1:8445:8445"
     # Mongo health can lag behind "container started" during first init; some Compose versions abort
     # `docker compose up -d` if service_healthy is not met in a few seconds even while start_period applies.
     # App has restart:always and connects once mongod accepts connections.
@@ -96,7 +94,6 @@ services:
       - ./console/apply_planned_configs_ruamel.py:/app/console/apply_planned_configs_ruamel.py:ro
       - ./data/app/logs:/app/logs
       - ./mosquitto/config:/mosquitto/config
-      - ./webTLS/config/certs:/webTLS/config/certs
     networks:
       - local-network
     security_opt:
@@ -122,13 +119,12 @@ services:
       NODE_READ_DISCOVERY_ALLOW_PRIVATE: "1"
       NODE_READ_DISCOVERY_UPSTREAM_HOST: "app"
       DEFAULT_NODE_DISCOVERY_PORT: "18080"
-      BROWSER_HTTPS_PORT: "8443"
       MANAGEMENT_API_PORT: "8080"
       MPC_AUTH_USER_FOLDER: "/app/user_folder"
     volumes:
       - ./user_folder:/app/user_folder
     ports:
-      - "3333:3000"
+      - "127.0.0.1:3333:3000"
     networks:
       - local-network
   # END mpc-config continuumdao-node-app

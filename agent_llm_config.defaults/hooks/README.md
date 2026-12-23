@@ -13,6 +13,6 @@ Copied from **`agent_llm_config.defaults/hooks/`** into the node's runtime **`ag
 | **`orchestration_hedging_monitor.example.md`** | Frozen unwind cron message after the hedge is live. |
 | **`orchestration_stock_research.example.md`** | Stock research desks (`mode: stock-research`). One desk per fence. Watchlist and alerts stay in chat. |
 
-Inbound callback on the node: `http://127.0.0.1:18090/hooks/inbound/{webhookId}` (loopback only by default). Internet providers need a relay, tunnel, or reverse proxy with a CA-trusted cert — not Browser HTTPS `:8443` (self-signed). See **`docs/AGENT_HOOKS.md`**. Telegram + free ngrok: **`docs/TELEGRAM_WEBHOOK_NGROK.md`**.
+Inbound callback on the node: `http://127.0.0.1:18090/hooks/inbound/{webhookId}` (loopback only by default). Internet providers need a relay, tunnel, or reverse proxy with a CA-trusted cert. See **`docs/AGENT_HOOKS.md`**. Telegram + free ngrok: **`docs/TELEGRAM_WEBHOOK_NGROK.md`**.
 
 See **`docs/AGENT_HOOKS.md`** (user guide with setup examples), **`docs/references/API_IMPLEMENTATION.md`** (API reference), and **`docs/references/API_KEYGEN_MESSAGING.md`**.

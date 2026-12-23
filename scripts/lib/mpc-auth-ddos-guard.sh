@@ -9,7 +9,7 @@
 #
 # WireGuard, Shadowsocks, loopback, docker bridges, wg0, and wg-egress are not
 # capped. An enabled udp2raw listen port is skipped so fake-TCP VPN transport
-# is not treated as Browser HTTPS.
+# is not rate-capped as a public HTTP listener.
 #
 # Usage:
 #   mpc-auth-ddos-guard.sh [--config /path/configs.yaml] [--dry-run]
@@ -108,18 +108,6 @@ def scalar_int(val, default):
     except (TypeError, ValueError):
         return default
 
-def scalar_bool(val, default):
-    if val is None:
-        return default
-    if isinstance(val, bool):
-        return val
-    s = str(val).strip().lower()
-    if s in ("0", "false", "no", "off", ""):
-        return False
-    if s in ("1", "true", "yes", "on"):
-        return True
-    return default
-
 def section_port(data, key, default):
     sec = data.get(key)
     if isinstance(sec, dict) and sec.get("ListenPort") not in (None, ""):
@@ -216,23 +204,6 @@ if wan in ("", "wg0", "wg-egress"):
 
 pub = scalar_int(data.get("PublicDiscoveryPort"), 18080)
 sr = scalar_int(data.get("ScannerRelayerPort"), 18081)
-bh = data.get("BrowserHTTPS")
-bh_port = 8443
-if isinstance(bh, dict) and bh.get("Port") not in (None, "", 0):
-    bh_port = scalar_int(bh.get("Port"), 8443)
-
-dash_port = 0
-na = data.get("ContinuumdaoNodeApp")
-dash_enabled = True
-if na is None:
-    dash_port = 3333
-elif isinstance(na, dict):
-    dash_enabled = scalar_bool(na.get("Enabled"), True)
-    dash_port = scalar_int(na.get("HostPort"), 3333) if dash_enabled else 0
-else:
-    dash_enabled = False
-if dash_port <= 0 or dash_port > 65535:
-    dash_port = 0
 
 admin_dir = os.environ.get("MPC_AUTH_UDP2RAW_SRC_DIR", "/var/lib/mpc-auth-docker/udp2raw")
 egress_dir = os.environ.get("MPC_AUTH_UDP2RAW_EGRESS_SRC_DIR", "/var/lib/mpc-auth-docker/udp2raw-egress")
@@ -257,7 +228,7 @@ if unit_active("mpc-auth-udp2raw-egress.service"):
             "mpc-auth-ddos-guard: udp2raw egress is active on TCP %s — not capping that port\n" % port
         )
 
-# Higher rank wins when two roles share a port (dashboard on the discovery port stays at the HTTP cap).
+# Higher rank wins when two roles share a port.
 rank = {"disc": 1, "mqtt": 2, "http": 3}
 caps = {}
 
@@ -274,9 +245,6 @@ def add_cap(port, kind):
         caps[port] = kind
 
 add_cap(pub, "disc")
-add_cap(bh_port, "http")
-if dash_enabled and dash_port:
-    add_cap(dash_port, "http")
 add_cap(8883, "mqtt")
 
 limits = {

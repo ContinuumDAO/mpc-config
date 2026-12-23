@@ -4,14 +4,14 @@ Bundled for nodes at **`agent_llm_config.defaults/hooks/TELEGRAM_WEBHOOK_NGROK.m
 
 This guide walks through exposing the mpc-auth **inbound hook listener** (port **18090**) to Telegram using a **free ngrok Agent Endpoint**. It complements the general hook overview in **[`AGENT_HOOKS.md`](AGENT_HOOKS.md)**.
 
-Telegram requires a **public HTTPS** URL for `setWebhook`. A stock node listens on **`127.0.0.1:18090` only** — not on Browser HTTPS **:8443**. ngrok provides a temporary **`https://….ngrok-free.dev`** (or **`.ngrok-free.app`**) URL that forwards to that listener.
+Telegram requires a **public HTTPS** URL for `setWebhook`. A stock node listens on **`127.0.0.1:18090` only**. ngrok provides a temporary **`https://….ngrok-free.dev`** (or **`.ngrok-free.app`**) URL that forwards to that listener.
 
 ---
 
 ## What you get
 
 - Message a **Telegram bot** → mpc-auth runs an **agent turn** (LLM + MCP tools) → reply is sent back in chat.
-- After a one-time **`/start`**, the agent can also **push** with MCP **`send_telegram_message`** (cron / web chat / “notify me when X”) using **`TELEGRAM_OPERATOR_CHAT_ID`**.
+- After a one-time **`/start`**, the agent can also **push** with MCP **`send_telegram_message`** (cron / web chat / “notify me when X”) using **`TELEGRAM_OPERATOR_CHAT_ID`**. That chat id is **outbound notify only**, not an inbound allow-list.
 - Bundled template: **`telegram_updates`** (`type: telegram`).
 - Inbound path: **`POST /hooks/inbound/{webhookId}`** on the hook port (default **18090**).
 
@@ -36,7 +36,7 @@ To query **multiSignRequest** / sign queues from Telegram, edit the webhook **pr
 
 5. A **free ngrok account** — required for all tunnel sessions ([ngrok Linux setup](https://dashboard.ngrok.com/get-started/setup/linux)).
 
-6. **continuumdao-node-app** attached to the node (Browser HTTPS, SSH tunnel, or plain HTTP) to manage webhooks and Variables.
+6. **continuumdao-node-app** attached to the node (node-hosted app on **`127.0.0.1:3333`**, local PC or SSH tunnel) to manage webhooks and Variables. Remote operators forward **3333**, management **8080**, and discovery **18080**.
 
 ---
 
@@ -95,8 +95,8 @@ The last path segment is **`{webhookId}`** — unique per node; keep it for `set
 | Variable | Value |
 |----------|--------|
 | **`TELEGRAM_BOT_TOKEN`** | Bot token from @BotFather |
-| **`TELEGRAM_OPERATOR_CHAT_ID`** | Your private Telegram chat id (for **`send_telegram_message`**). Auto-stored on first inbound after `/start`; or set it from `getUpdates`. |
-| **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** | Long random string (**not** the bot token) |
+| **`TELEGRAM_OPERATOR_CHAT_ID`** | Your private Telegram chat id (for **`send_telegram_message`**). Auto-stored on first inbound after `/start`; or set it from `getUpdates`. **Outbound notify only** — not an inbound allow-list. |
+| **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** | Long random string (**not** the bot token). Rotate this secret before exposing **18090** through ngrok, then re-register `setWebhook`. |
 | **`NGROK_AUTHTOKEN`** | Authtoken from the [ngrok dashboard](https://dashboard.ngrok.com/get-started/your-authtoken) (needed for the automated sidecar) |
 | **`NGROK_PAID_PLAN`** | Set to **`true`** when you have a **paid** ngrok subscription — tells the node to use the paid setup (interactive Mini App charts). Omit or leave unset on free ngrok. |
 
@@ -119,7 +119,7 @@ The hook server must answer on **18090** before Telegram or ngrok can work.
 
 ### Docker (typical mpc-config deployment)
 
-`docker-compose.client.yml` / `docker-compose.relay.yml` publish **8080**, **8443**, **18080**, **18081** — **not 18090**. The listener binds **`127.0.0.1:18090` inside the `app` container**.
+`docker-compose.client.yml` / `docker-compose.relay.yml` publish **8080**, **18080**, **18081** — **not 18090**. The listener binds **`127.0.0.1:18090` inside the `app` container**.
 
 From the compose project directory (e.g. `~/mpc-config`):
 
@@ -287,7 +287,8 @@ Message your bot in Telegram (e.g. `list pending sign requests`).
 | **Charts vs bot chat** | **Free ngrok** (`*.ngrok-free.dev` / `*.ngrok-free.app`): bot messages, analysis buttons, trade ideas, and trade builds work. **Interactive chart Mini Apps do not** — ngrok serves a browser warning page on chart GETs that Telegram WebViews cannot bypass. Use a **paid ngrok plan** with a reserved domain for **Open chart**, or view charts in **continuumdao-node-app** agent chat. |
 | **Two secrets** | **`TELEGRAM_BOT_TOKEN`** ≠ **`WEBHOOK_SECRET_TELEGRAM_UPDATES`**. Never reuse the bot token as the webhook secret. |
 | **Shared conversation** | All Telegram messages use one agent conversation for this webhook until you tap **New chat** or delete it in **AI Agent → Conversations**. |
-| **App attach URL** | Browser HTTPS / SSH tunnel URLs are for **operating** the node — **not** for Telegram `setWebhook`. |
+| **App attach URL** | SSH-tunnel / node-hosted app URLs (`http://127.0.0.1:3333`) are for **operating** the node — **not** for Telegram `setWebhook`. |
+| **Inbound risk** | Inbound Telegram handling accepts **any chat that can reach the bot webhook**. **`TELEGRAM_OPERATOR_CHAT_ID`** does not restrict who can message the bot. Keep **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** secret; rotate it when you expose **`127.0.0.1:18090`** via ngrok. |
 
 To clear a bad registration:
 

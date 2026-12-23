@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh current SSH session IPs for the Node page allowlist
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/mpc-auth-docker
+ExecStart=/usr/local/libexec/mpc-auth/mpc-auth-ssh-access-apply.sh --refresh
+StandardInput=null

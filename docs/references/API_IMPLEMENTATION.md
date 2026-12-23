@@ -38,7 +38,7 @@ The full management API (including the same routes for local admin) remains on *
 
 **MySQL `mpc_config.port`:** c3caller-scanner / relayer clients must target **`ScannerRelayerPort`** (typically **18081**). Rows still using **18080** should be updated, e.g. `UPDATE mpc_config SET port=18081 WHERE port=18080;`
 
-**Firewall:** `process_config.sh` adds **scoped** UFW allow rules on **`ScannerRelayerPort`** from **`ScannerAPIURLs`** and the host parsed from **`PreSigningVerification.RelayerAPIURL`** (see `configs.yaml`).
+**Firewall:** `process_config.sh` adds **scoped** UFW allow rules on **`ScannerRelayerPort`** from **`ScannerAPIURLs`** and the host parsed from **`PreSigningVerification.RelayerAPIURL`** (see `configs.yaml`). **18081** is source-scoped or closed; it is not a public operator attach port.
 
 ### Response Format
 
@@ -151,11 +151,22 @@ Authenticated management **POST** bodies that embed **`NodeMgtKeySig`** use this
 **Swagger:** **`node.NodeMgtKeySig`** and endpoint schemas in **`swagger.yaml`** / **`docs/swagger.json`** (mpc-auth and mpc-config).
 
 <a id="browser-https-and-loopback-http-jwt"></a>
-### Browser HTTPS and loopback HTTP (JWT)
+<a id="operator-attach-ssh-tunnel"></a>
+### Operator attach (SSH tunnel)
 
-When **`BrowserHTTPS`** is enabled, the TLS listener requires **`Authorization: Bearer <JWT>`** (**RS256**, **`JWKSURL`**) on the paths listed in **`agentPathRequiresReadJWT`**. Other **`POST`**s on that listener use management-key signatures where documented. The optional **`BrowserLoopbackReadHTTP`** listener follows the same JWT rules when Browser HTTPS is configured.
+Remote operators attach with an **SSH tunnel** to the node-hosted app **`127.0.0.1:3333`**, management **`127.0.0.1:8080`**, and discovery **18080**. Dashboard **3333** is loopback-only. Management **8080** is loopback-only. Browser HTTPS **:8443** and loopback JWT **:8445** are removed.
 
-**JWT-protected agent / read paths** include **`GET /agent/chat`**, **`POST /agent/chat`**, **`POST /agent/chat/cancel`**, **`POST /agent/chat/elicitation`**, **`POST /agent/chat/chart-drawings`**, **`GET /agent/conversations`**, **`GET /agent/conversations/:id`**, **`DELETE /agent/conversations/:id`**, **`GET /agent/mcp/tools`**, **`POST /agent/plan/start`**, **`POST /agent/plan/mode`**, **`POST /agent/plan/execute`**, **`POST /agent/orchestration/continue`**, cron read routes **`/listCronJobs`**, **`/getCronJob`**, **`/listCronJobRuns`**, webhook read routes **`/listWebhooks`**, **`/getWebhookById`**, **`GET /getTelegramWebhookNgrokGuide`**, **`GET /telegramNgrok/status`**, **`GET /telegramSearch/status`**, **`GET /getKeyGenRailgun`**, **`POST /keyGenRailgunEnsure`**, **`POST /keyGenRailgunScan`**, **`POST /keyGenRailgunFeeQuote`**, **`POST /keyGenRailgunBroadcasters`**, plus node-local Ed25519 sign **`POST /signLocalEd25519Message`** and **`GET /localEd25519PrivateKeyAvailable`** (see those headings). On the **plain management port**, those two routes require a **loopback client** instead of JWT.
+```bash
+ssh -N \
+  -L 127.0.0.1:3333:127.0.0.1:3333 \
+  -L 127.0.0.1:8080:127.0.0.1:8080 \
+  -L 127.0.0.1:18080:127.0.0.1:18080 \
+  user@YOUR_NODE_PUBLIC_IP
+```
+
+Sensitive local routes that previously used a read JWT now require a **loopback** client (`RemoteAddr` or `Host` **`127.0.0.1` / `localhost` / `::1`**). That includes **`POST /signLocalEd25519Message`**, **`GET /localEd25519PrivateKeyAvailable`**, forum session reads/writes, and Railgun browser routes such as **`GET /getKeyGenRailgun`**. Agent chat, cron reads, and webhook reads are served on the loopback management port over the SSH tunnel.
+
+**Public discovery** (**18080**) stays public. **Scanner/relayer** (**18081**) is source-scoped or closed. **MQTT TLS** (**8883**) is relay-only. Admin VPN is **full tunnel only** and is a **network path only** — it cannot reach the node API, agent, or SSH.
 
 ## Quick Reference: All Endpoints
 
@@ -172,7 +183,7 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`GET /getPublicMgtKey`](#get-getpublicmgtkey) - List allowed Ed25519 public keys (plain `[]string`, 64 hex); same allow-list as above. **Also served on `PublicDiscoveryPort`** (see [Public discovery HTTP](#public-discovery-http)) alongside `GET /getNodeMgtKey`.
 - [`GET /getPublicMgtKeyNonce`](#get-getpublicmgtkeynonce) - Get current nonce for an Ed25519 key (optional `?publicKey=` for added keys)
 - [`POST /verifyMgtKey`](#post-verifymgtkey) - Verify Ed25519 management key (attach-time proof; no other side effects)
-- [`POST /signLocalEd25519Message`](#post-signlocaled25519message) - Sign a management JSON body with an on-disk allowed Ed25519 key (read JWT or loopback; no management signature on this route)
+- [`POST /signLocalEd25519Message`](#post-signlocaled25519message) - Sign a management JSON body with an on-disk allowed Ed25519 key (loopback / SSH-tunnel attach; no management signature on this route)
 - [`GET /localEd25519PrivateKeyAvailable`](#get-localed25519privatekeyavailable) - Whether the requested allowed Ed25519 key has a private file on this node (same gate; no key material)
 - [`POST /addManagementKey`](#post-addmanagementkey) - Generate a new Ed25519 management key pair on the node, register its public key, and write local key files (`added_key_<N>` + `.pub`; continuum-mcp-server layout). Authorize with Ed25519 **`clientSig`** or EIP‑191 **NodeMgtKey** (`signedMessage` + **`clientSig`**).
 - [`POST /removeManagementKey`](#post-removemanagementkey) - Soft-remove an added Ed25519 key and delete its local `added_key_<N>` files (**same dual auth**; Ed25519 signer must be allowed and ≠ key removed)
@@ -183,7 +194,6 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`GET /getClientSigStatus`](#get-getclientsigstatus) - Get client signature check status (IgnoreClientSigCheck)
 - [`GET /getSubscriptions`](#get-getsubscriptions) - Get MQTT subscriptions
 - [`GET /getMSQTTKey`](#get-getmqttkey) - Get MQTT broker TLS CA PEM (`path`, `caCertPem`)
-- [`GET /getWebTLSKey`](#get-getwebtlskey) - Get Browser HTTPS TLS certificate PEM (`path`, `certPem`)
 - [`POST /postMSQTTKey`](#post-postmqttkey) - Write MQTT broker TLS CA PEM (management key signed)
 - [`POST /configUpdatePlan`](#post-configupdateplan) - Plan staged `configs.yaml` update
 - [`POST /configUpdateImplement`](#post-configupdateimplement) - Apply planned `configs.yaml` (management key signed)
@@ -236,28 +246,28 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`GET /getBitcoinSecurityAvailability`](#get-getbitcoinsecurityavailability) - Whether this KeyGen has a caught-up Bitcoin Core for a network
 
 ### Agent LLM config (local filesystem)
-- [`GET /agentLlmConfigStatus`](#get-agentllmconfigstatus) - Read agent LLM settings for the node agent (masked API key; **read JWT** on Browser HTTPS / loopback)
+- [`GET /agentLlmConfigStatus`](#get-agentllmconfigstatus) - Read agent LLM settings for the node agent (masked API key; loopback / SSH-tunnel attach)
 - [`POST /agentLlmConfig`](#post-agentllmconfig) - Update provider, model, and optional base URL (**management signature**; does not change `apiKey`)
 - [`POST /agentLlmApiKey`](#post-agentllmapikey) - Set, rotate, or clear the cloud LLM API key only (**management signature**; `apiKey: ""` clears)
-- [`GET /agentTechnocoreStatus`](#get-agenttechnocorestatus) - Technocore DID / room / posting (masked key; **read JWT** on Browser HTTPS / loopback)
+- [`GET /agentTechnocoreStatus`](#get-agenttechnocorestatus) - Technocore DID / room / posting (masked key; loopback / SSH-tunnel attach)
 - [`POST /agentTechnocoreConfig`](#post-agenttechnocoreconfig) - Update Technocore room and posting flag (**management signature**)
 - [`POST /agentTechnocoreKey`](#post-agenttechnocorekey) - Import, generate, or clear Technocore Ed25519 key (**management signature**; never returns the private key)
 - [`POST /agentTechnocoreAnnounce`](#post-agenttechnocoreannounce) - Sign and post one Technocore room line; optional `room` is this post only (**management signature**; requires posting on)
 - [`POST /agentTechnocoreSign`](#post-agenttechnocoresign) - Sign a payload with the Technocore key without posting (**management signature**; requires posting on; refuses a `room|nonce|text` envelope)
-- [`GET /getForumSession`](#get-getforumsession) - Read the local ContinuumDAO forum ticket for a KeyGen address (not propagated; **read JWT** on Browser HTTPS / loopback)
-- [`POST /setForumSession`](#post-setforumsession) - Store that ticket (**read JWT**, loopback, or management signature)
-- [`POST /clearForumSession`](#post-clearforumsession) - Delete that ticket by address and/or ticket (**read JWT**, loopback, or management signature)
-- [`GET /getKeyGenRailgun`](#get-getkeygenrailgun) - Read the Railgun 0zk address, shield-key signature, and shielded balances stored on a KeyGen (**read JWT** on Browser HTTPS)
-- [`POST /keyGenRailgunEnsure`](#post-keygenrailgunensure) - Create that wallet on the node if it is missing (**read JWT**)
-- [`POST /keyGenRailgunScan`](#post-keygenrailgunscan) - Scan shielded balances on the node and write them onto the KeyGen (**read JWT**)
+- [`GET /getForumSession`](#get-getforumsession) - Read the local ContinuumDAO forum ticket for a KeyGen address (not propagated; loopback / SSH-tunnel attach)
+- [`POST /setForumSession`](#post-setforumsession) - Store that ticket (loopback or management signature)
+- [`POST /clearForumSession`](#post-clearforumsession) - Delete that ticket by address and/or ticket (loopback or management signature)
+- [`GET /getKeyGenRailgun`](#get-getkeygenrailgun) - Read the Railgun 0zk address, shield-key signature, and shielded balances stored on a KeyGen (loopback / SSH-tunnel attach)
+- [`POST /keyGenRailgunEnsure`](#post-keygenrailgunensure) - Create that wallet on the node if it is missing (loopback)
+- [`POST /keyGenRailgunScan`](#post-keygenrailgunscan) - Scan shielded balances on the node and write them onto the KeyGen (loopback)
 - [`POST /keyGenRailgunPrivateTransferSign`](#post-keygenrailgunprivatetransfersign) - Create a threshold private transfer (**management signature**)
 - [`POST /keyGenRailgunSpendAgree`](#post-keygenrailgunspendagree) - Agree this node's Railgun spending share (**management signature**)
 - [`POST /keyGenRailgunSpendReject`](#post-keygenrailgunspendreject) - Reject that spend (**management signature**)
 - [`POST /keyGenRailgunSpendExecute`](#post-keygenrailgunspendexecute) - Originator submits the private transfer or unshield (**management signature**)
 - [`POST /keyGenRailgunSpendShelve`](#post-keygenrailgunspendshelve) - Originator shelves that spend (**management signature**)
 - [`POST /keyGenRailgunUnshieldSign`](#post-keygenrailgununshieldsign) - Unshield from the KeyGen wallet (**management signature**)
-- [`POST /keyGenRailgunFeeQuote`](#post-keygenrailgunfeequote) - Quote the Railgun fee and broadcaster fee before a shield, private transfer, or unshield (**read JWT**)
-- [`POST /keyGenRailgunBroadcasters`](#post-keygenrailgunbroadcasters) - List broadcasters for a pending private transfer or unshield, with fee ratio (**read JWT**)
+- [`POST /keyGenRailgunFeeQuote`](#post-keygenrailgunfeequote) - Quote the Railgun fee and broadcaster fee before a shield, private transfer, or unshield (loopback)
+- [`POST /keyGenRailgunBroadcasters`](#post-keygenrailgunbroadcasters) - List broadcasters for a pending private transfer or unshield, with fee ratio (loopback)
 - [`GET /listEnvironmentVariables`](#get-listenvironmentvariables) - List MCP agent environment variables stored on this node (local MongoDB; not propagated)
 - [`GET /getEnvironmentVariable`](#get-getenvironmentvariable) - Get one variable by `name` query param
 - [`POST /addEnvironmentVariable`](#post-addenvironmentvariable) - Add or update one variable (**management signature**; name normalized to uppercase `A-Z`, `0-9`, `_`)
@@ -276,7 +286,7 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`GET /listSkills`](#get-listskills) - List agent skill names (`agent_llm_config/Skills/`) and workspace skills (`user_folder/skills/`)
 - [`GET /getSkill`](#get-getskill) - Get one skill file by `name`
 - [`POST /addSkill`](#post-addskill) - Add or update a skill file (**management signature**)
-- [`POST /previewSkillDocument`](#post-previewskilldocument) - Extract text from a skill PDF (read JWT; does not save)
+- [`POST /previewSkillDocument`](#post-previewskilldocument) - Extract text from a skill PDF (loopback / SSH-tunnel attach; does not save)
 - [`POST /upsertWorkspaceSkill`](#post-upsertworkspaceskill) - Add or update `user_folder/skills/<name>/SKILL.md` (**management signature**)
 - [`POST /removeSkill`](#post-removeskill) - Remove a skill by name (**management signature**)
 - [`POST /removeWorkspaceSkill`](#post-removeworkspaceskill) - Remove a workspace skill file (**management signature**)
@@ -287,9 +297,9 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`POST /upsertHostYamlConfig`](#post-upserthostyamlconfig) - Write host YAML after validation (**management signature**; preserves submitted bytes)
 - [`POST /resetHostYamlFromDefaults`](#post-resethostyamlfromdefaults) - Install or reset host YAML from **`agent_llm_config.defaults/`** (**management signature**; writes sidecar)
 - [`GET /getCronTradeAnalysisExample`](#get-getcrontradeanalysisexample) - Get bundled **`cron/trade_analysis_cron.example.md`** (read-only trade proposal cron message template)
-- [`GET /listCronJobs`](#get-listcronjobs) - List active cron jobs and available repository catalog (`agent_llm_config.defaults/cron/jobs.json`; **read JWT** on Browser HTTPS / loopback)
-- [`GET /getCronJob`](#get-getcronjob) - Get one cron job including message (**read JWT** when JWT applies)
-- [`GET /listCronJobRuns`](#get-listcronjobruns) - Recent run history for a job (**read JWT**)
+- [`GET /listCronJobs`](#get-listcronjobs) - List active cron jobs and available repository catalog (`agent_llm_config.defaults/cron/jobs.json`; loopback / SSH-tunnel attach)
+- [`GET /getCronJob`](#get-getcronjob) - Get one cron job including message (loopback / SSH-tunnel attach)
+- [`GET /listCronJobRuns`](#get-listcronjobruns) - Recent run history for a job (loopback / SSH-tunnel attach)
 - [`POST /addCronJob`](#post-addcronjob) - Create a custom scheduled agent task (**management signature**)
 - [`POST /addCronJobFromCatalog`](#post-addcronjobfromcatalog) - Activate one catalog cron job on this node (**management signature**)
 - [`POST /updateCronJob`](#post-updatecronjob) - Update schedule/message/metadata only (**management signature**)
@@ -300,8 +310,8 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`POST /removeCronJob`](#post-removecronjob) - Remove a cron job (**management signature**; optional `deleteConversation`)
 - [`POST /runCronJob`](#post-runcronjob) - Manual trigger (async; **management signature**)
 - [`POST /resetCronJobsFromDefaults`](#post-resetcronjobsfromdefaults) - Overwrite bundled default cron jobs from **`agent_llm_config.defaults/cron/`** (**management signature**; custom jobs preserved)
-- [`GET /listWebhooks`](#get-listwebhooks) - List active inbound webhooks + available catalog (**read JWT** when JWT applies)
-- [`GET /getWebhookById`](#get-getwebhookbyid) - Get one webhook including prompt (**read JWT** when JWT applies)
+- [`GET /listWebhooks`](#get-listwebhooks) - List active inbound webhooks + available catalog (loopback / SSH-tunnel attach)
+- [`GET /getWebhookById`](#get-getwebhookbyid) - Get one webhook including prompt (loopback / SSH-tunnel attach)
 - [`POST /addWebhook`](#post-addwebhook) - Create inbound webhook (**management signature**; stores secret in Variables as `WEBHOOK_SECRET_<NAME>`)
 - [`POST /updateWebhook`](#post-updatewebhook) - Update prompt and/or type (**management signature**)
 - [`POST /removeWebhook`](#post-removewebhook) - Remove webhook and delete its secret variable (**management signature**)
@@ -310,26 +320,26 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`POST /runWebhook`](#post-runwebhook) - Manual test trigger (**management signature**)
 - [`POST /sendTelegramMessage`](#post-sendtelegrammessage) - Push a Telegram message to **`TELEGRAM_OPERATOR_CHAT_ID`** (**management signature**)
 - [`POST /resetWebhooksFromDefaults`](#post-resetwebhooksfromdefaults) - Overwrite bundled default webhooks from **`agent_llm_config.defaults/hooks/webhooks.json`** (**management signature**; custom webhooks preserved)
-- [`GET /getTelegramWebhookNgrokGuide`](#get-gettelegramwebhookngrokguide) - Bundled operator guide markdown for manual ngrok setup (**read JWT** when JWT applies)
-- [`GET /telegramNgrok/status`](#get-telegramngrok-status) - Telegram ngrok sidecar automation status (**read JWT** when JWT applies)
+- [`GET /getTelegramWebhookNgrokGuide`](#get-gettelegramwebhookngrokguide) - Bundled operator guide markdown for manual ngrok setup (loopback / SSH-tunnel attach)
+- [`GET /telegramNgrok/status`](#get-telegramngrok-status) - Telegram ngrok sidecar automation status (loopback / SSH-tunnel attach)
 - [`POST /telegramNgrok/setEnabled`](#post-telegramngrok-setenabled) - Enable or disable host ngrok sidecar (**management signature**; writes **`pending-telegram-ngrok.json`**)
 - [`POST /telegramNgrok/registerWebhook`](#post-telegramngrok-registerwebhook) - Call Telegram **`setWebhook`** with active tunnel URL (**management signature**)
-- [`GET /telegramSearch/status`](#get-telegramsearch-status) - Telethon public channel search setup status (**read JWT** when JWT applies)
+- [`GET /telegramSearch/status`](#get-telegramsearch-status) - Telethon public channel search setup status (loopback / SSH-tunnel attach)
 - [`POST /telegramSearch/sendCode`](#post-telegramsearch-sendcode) - Send Telethon login code for **`social:telegram`** (**management signature**; node app wizard)
 - [`POST /telegramSearch/signIn`](#post-telegramsearch-signin) - Complete Telethon login and set **`TELEGRAM_SESSION_PATH`** (**management signature**)
-- [`POST /agent/plan/start`](#post-agentplanstart) - Start a plan thread with optional prior-orchestration rollup injected (**read JWT**)
-- [`POST /agent/plan/mode`](#post-agentplanmode) - Set plan mode and update plan frontmatter (**read JWT**)
-- [`POST /agent/orchestration/continue`](#post-agentorchestrationcontinue) - Open the [Orchestrator] thread for interactive post-synthesis follow-up (**read JWT**)
-- [`POST /agent/plan/execute`](#post-agentplanexecute) - Post plan markdown to KeyGen and host-start derived orchestration (**read JWT**)
-- [`POST /agent/chat`](#post-agentchat) - Stream one assistant turn (LLM + MCP **tools/call** loop; **read JWT** on Browser HTTPS / loopback)
-- [`GET /agent/chat`](#get-agentchat) - Load persisted conversation history by `conversationId` (**read JWT** when JWT applies)
-- [`POST /agent/chat/cancel`](#post-agentchatcancel) - Cancel in-flight turn for `conversationId` (**read JWT**)
-- [`POST /agent/chat/elicitation`](#post-agentchatelicitation) - Complete pending MCP elicitation during a stream (**read JWT**)
-- [`POST /agent/chat/chart-drawings`](#post-agentchatchartdrawings) - Save hand-drawn chart lines on the conversation chart (**read JWT**)
-- [`GET /agent/conversations`](#get-agentconversations) - List thread metadata for multi-tab UI (**read JWT**)
-- [`GET /agent/conversations/:id`](#get-agentconversationsid) - Load one thread by id (**read JWT**)
-- [`DELETE /agent/conversations/:id`](#delete-agentconversationsid) - Delete a thread (**read JWT**)
-- [`GET /agent/mcp/tools`](#get-agentmcptools) - **tools/list** from **continuum-mcp** (`toolCount` wire + `llmToolCount` / `llmTools` default LLM filter; Streamable HTTP; **read JWT** when JWT applies)
+- [`POST /agent/plan/start`](#post-agentplanstart) - Start a plan thread with optional prior-orchestration rollup injected (loopback / SSH-tunnel attach)
+- [`POST /agent/plan/mode`](#post-agentplanmode) - Set plan mode and update plan frontmatter (loopback / SSH-tunnel attach)
+- [`POST /agent/orchestration/continue`](#post-agentorchestrationcontinue) - Open the [Orchestrator] thread for interactive post-synthesis follow-up (loopback / SSH-tunnel attach)
+- [`POST /agent/plan/execute`](#post-agentplanexecute) - Post plan markdown to KeyGen and host-start derived orchestration (loopback / SSH-tunnel attach)
+- [`POST /agent/chat`](#post-agentchat) - Stream one assistant turn (LLM + MCP **tools/call** loop; loopback / SSH-tunnel attach)
+- [`GET /agent/chat`](#get-agentchat) - Load persisted conversation history by `conversationId` (loopback / SSH-tunnel attach)
+- [`POST /agent/chat/cancel`](#post-agentchatcancel) - Cancel in-flight turn for `conversationId` (loopback / SSH-tunnel attach)
+- [`POST /agent/chat/elicitation`](#post-agentchatelicitation) - Complete pending MCP elicitation during a stream (loopback / SSH-tunnel attach)
+- [`POST /agent/chat/chart-drawings`](#post-agentchatchartdrawings) - Save hand-drawn chart lines on the conversation chart (loopback / SSH-tunnel attach)
+- [`GET /agent/conversations`](#get-agentconversations) - List thread metadata for multi-tab UI (loopback / SSH-tunnel attach)
+- [`GET /agent/conversations/:id`](#get-agentconversationsid) - Load one thread by id (loopback / SSH-tunnel attach)
+- [`DELETE /agent/conversations/:id`](#delete-agentconversationsid) - Delete a thread (loopback / SSH-tunnel attach)
+- [`GET /agent/mcp/tools`](#get-agentmcptools) - **tools/list** from **continuum-mcp** (`toolCount` wire + `llmToolCount` / `llmTools` default LLM filter; Streamable HTTP; loopback / SSH-tunnel attach)
 
 ### Node Ping & Connectivity
 - [`GET /pingNodesRequest`](#get-pingnodesrequest) - Ping nodes to test connectivity
@@ -382,7 +392,7 @@ KeyGen messaging is documented in `./API_KEYGEN_MESSAGING.md`. Response format a
 - [`POST /multiDeleteMessages`](#post-multideletemessages) - Delete multiple messages (and their reply trees); originator-only per message; mgt key required
 
 ### Maintenance (restart quiescence)
-Use these on the **same** `ManagementAPIsPort` listener as the rest of the management API (SSH tunnel forwards that port; **no separate listener**). `POST /maintenance/requestRestartPrep` requires a normal **management key** signature (`VerifyMgtKeySig`, same pattern as `POST /configUpdatePlan`). **`GET /maintenance/restartGate`** is read-only and exempt from JWT on the browser HTTPS / loopback listeners (for polling from scripts). MQTT-driven protocol continuation is **not** covered by the HTTP in-flight counter — see [Restart quiescence (maintenance)](#restart-quiescence-maintenance-detail).
+Use these on the **same** `ManagementAPIsPort` listener as the rest of the management API (SSH tunnel forwards that port; **no separate listener**). `POST /maintenance/requestRestartPrep` requires a normal **management key** signature (`VerifyMgtKeySig`, same pattern as `POST /configUpdatePlan`). **`GET /maintenance/restartGate`** is read-only (for polling from scripts over the SSH tunnel). MQTT-driven protocol continuation is **not** covered by the HTTP in-flight counter — see [Restart quiescence (maintenance)](#restart-quiescence-maintenance-detail).
 - [`POST /maintenance/requestRestartPrep`](#post-maintenance-requestrestartprep) — enter draining mode so new tracked mutations return `503` until `GET /maintenance/restartGate` reports `readyForProcessExit` (then restart the process from the host/docker).
 - [`GET /maintenance/restartGate`](#get-maintenance-restartgate) — returns `draining`, `inFlight`, `readyForProcessExit`, and a hint list of tracked POST paths.
 - [`GET /maintenance/dockerUpdateStatus`](#get-maintenance-dockerupdatestatus) — latest host image-update result for the browser. Read-only. The host update keeps running if the operator leaves the page; poll again later with the same **`attemptId`**.
@@ -400,12 +410,18 @@ Use these on the **same** `ManagementAPIsPort` listener as the rest of the manag
 - [`POST /postAddedManagementKey`](#post-postaddedmanagementkey) — write **`added_keys/added_key_<N>`** (+ `.pub`) when absent; **`publicKeyHex`** must match an active extra key in Mongo; **not** subject to maintenance quiescence.
 - [`POST /removeAddedManagementKey`](#post-removeaddedmanagementkey) — delete **`added_key_<N>`** and **`.pub`** on disk only; does **not** update Mongo (**`POST /removeManagementKey`** is the lifecycle route); **not** subject to maintenance quiescence.
 
+### SSH access allowlist (Node page)
+Optional host SSH IP allowlist from the Node page **SSH Access** panel. Enabling the allowlist requires **at least two distinct IP addresses**. Host automation: **`MPC_AUTH_SSH_ACCESS_PENDING_FILE`** / **`mpc-auth-ssh-access-pending.path`**.
+- [`GET /ssh/access`](#get-ssh-access) — current allowlist, session source IPs, pending apply, recovery hint.
+- [`POST /ssh/setAccess`](#post-ssh-setaccess) — management-signed **`{ nonce, clientSig, nodeKey, enabled, entries }`**; writes **`pending-ssh-access.json`**.
+
 ### WireGuard admin VPN (VPS, Linux Docker Desktop, Windows WSL, macOS)
-Enable/disable a host WireGuard server from the Node page **VPN Panel** on **relay and client** nodes. Optional **Shadowsocks transport obfuscation** hides WireGuard UDP from DPI (see [Shadowsocks obfuscation](#shadowsocks-transport-obfuscation)). Requires **`MPC_AUTH_VPN_PENDING_FILE`** in **`docker-compose.relay.yml`** / **`docker-compose.client.yml`** (bind-mounted via generated **`docker-compose.yml`**) plus host automation: **`mpc-auth-vpn-pending.path`** on VPS and **Linux Docker Desktop** (systemd), or the **WSL / macOS pending watcher** on Docker Desktop. See **`systemd/README.md`** and **`docker-extension/README.md`**.
-- [`GET /vpn/status`](#get-vpn-status) — read JWT; host automation availability, active state, endpoint, profiles, obfuscation fields, DNS filter.
-- [`POST /vpn/setEnabled`](#post-vpn-setenabled) — management-signed **`{ nonce, clientSig, nodeKey, enabled, profile?, obfuscation? }`**; generates keys on first enable; writes **`pending-vpn.json`** for host **`wg-quick@wg0`** (+ **`ssserver`** when obfuscated).
+Enable/disable a host WireGuard server from the Node page **VPN Panel** on **relay and client** nodes. Admin VPN is **full tunnel only** and is a **network path only** — it cannot reach the node API, agent, or SSH. Split tunnel and the management proxy are removed. Optional **Shadowsocks transport obfuscation** hides WireGuard UDP from DPI (see [Shadowsocks obfuscation](#shadowsocks-transport-obfuscation)). Requires **`MPC_AUTH_VPN_PENDING_FILE`** in **`docker-compose.relay.yml`** / **`docker-compose.client.yml`** (bind-mounted via generated **`docker-compose.yml`**) plus host automation: **`mpc-auth-vpn-pending.path`** on VPS and **Linux Docker Desktop** (systemd), or the **WSL / macOS pending watcher** on Docker Desktop. See **`systemd/README.md`** and **`docker-extension/README.md`**.
+- [`GET /vpn/status`](#get-vpn-status) — loopback / SSH-tunnel attach; host automation availability, active state, endpoint, profiles, obfuscation fields, DNS filter.
+- [`POST /vpn/setEnabled`](#post-vpn-setenabled) — management-signed **`{ nonce, clientSig, nodeKey, enabled, profile?, obfuscation? }`**; generates keys on first enable; writes **`pending-vpn.json`** for host **`wg-quick@wg0`** (+ **`ssserver`** when obfuscated). Admin VPN is full tunnel only.
 - [`POST /vpn/setDnsFilter`](#post-vpn-setdnsfilter) — management-signed **`{ nonce, clientSig, nodeKey, engine }`**; sets **`none`**, **`blocky`**, or **`dnsmasq`** without restarting WireGuard.
-- [`POST /vpn/clientConfig`](#post-vpn-clientconfig) — management-signed download of WireGuard client **`.conf`** (**`profile`**: **`split`** or **`full`**); when obfuscation is active, returns a bundle including **`sslocal`** tunnel JSON.
+- [`POST /vpn/clientConfig`](#post-vpn-clientconfig) — management-signed download of the full-tunnel WireGuard client **`.conf`**; when obfuscation is active, returns a bundle including **`sslocal`** tunnel JSON.
+- [`POST /vpn/rotateKeys`](#post-vpn-rotatekeys) — management-signed; regenerates WireGuard and obfuscator secrets. Previous client configs are revoked.
 
 **mpc-auth implementation:** see [`MPC_AUTH_VPN_SHADOWSOCKS.md`](./MPC_AUTH_VPN_SHADOWSOCKS.md). Reference config generator: **`scripts/lib/mpc-auth-vpn-shadowsocks-config.py`**.
 
@@ -457,7 +473,7 @@ Enable/disable a host WireGuard server from the Node page **VPN Panel** on **rel
 <a id="get-maintenance-restartgate"></a>
 #### `GET /maintenance/restartGate`
 
-Returns **`draining`**, **`inFlight`**, **`readyForProcessExit`**, and a hint list of tracked POST paths. Read-only; exempt from JWT on the browser HTTPS / loopback listeners where configured (for polling from scripts).
+Returns **`draining`**, **`inFlight`**, **`readyForProcessExit`**, and a hint list of tracked POST paths. Read-only (for polling from scripts over the SSH tunnel).
 
 **Flow:** (1) Sign and `POST /maintenance/requestRestartPrep`. (2) Poll `GET /maintenance/restartGate` until **`readyForProcessExit`** is `true` (`draining` is `true` and **`inFlight`** is `0`). (3) Restart the container or process on the host. Tracked paths include group/subgroup agree flows, keyGen, sign/multiSign and related agrees/triggers/status/shelve, **KeyGen messaging** (`sendMessage`, read/delete variants), **`configUpdatePlan` / `configUpdateImplement`**, database backup routes **`POST /backupDatabase`**, **`POST /postDatabaseBackup`**, **`POST /restoreDatabase`**, **`POST /fetchDatabaseBackup`**, **`POST /fetchBootstrapKey`**, **`POST /fetchAddedManagementKey`**, and **`POST /fixDatabase`** (automated integrity repairs under quiescence). **`POST /postBootstrapKey`**, **`POST /removeBootstrapKey`**, **`POST /postAddedManagementKey`**, and **`POST /removeAddedManagementKey`** are **not** tracked — they stay available while **`draining`** and do not increment **`inFlight`**.
 
@@ -476,7 +492,7 @@ Returns **`draining`**, **`inFlight`**, **`readyForProcessExit`**, and a hint li
 <a id="get-maintenance-dockerupdatestatus"></a>
 #### `GET /maintenance/dockerUpdateStatus`
 
-Read-only status of the latest host image update. Exempt from the read JWT on the browser HTTPS / loopback listeners, same as **`GET /maintenance/restartGate`**. No management signature.
+Read-only status of the latest host image update. Same attach rules as **`GET /maintenance/restartGate`**. No management signature.
 
 The host script writes **`update-status.json`** next to **`pending-update.json`** (default directory **`/var/lib/mpc-auth-docker`**). This endpoint returns that file. A missing file is **`phase: idle`**.
 
@@ -519,10 +535,58 @@ The script uses the **second argument** as **`MPC_AUTH_EXPECTED_DIGEST`** for th
 
 **Alternatively — Docker socket (`/var/run/docker.sock`) in the container:** **`docker`** CLI/API from mpc-auth avoids the trigger file but gives the container **full Docker API access** vs the host — usually worse for security than **systemd.path**.
 
+
+<a id="ssh-access-allowlist"></a>
+## SSH access allowlist
+
+Optional host SSH IP allowlist from the Node page **SSH Access** panel. Enabling the allowlist requires **at least two distinct IP addresses**. CIDR entries are allowed in addition to those IPs. Host automation consumes **`pending-ssh-access.json`** via **`mpc-auth-ssh-access-pending.path`**. If both listed IPs are lost, use the VPS provider console to clear **`/var/lib/mpc-auth-docker/ssh-access-state.json`** and restore world-open key-only SSH.
+
+<a id="get-ssh-access"></a>
+#### `GET /ssh/access`
+
+Returns the SSH allowlist and current SSH session source IPs. Loopback / SSH-tunnel attach.
+
+**Response `data` (typical):**
+```json
+{
+  "enabled": false,
+  "entries": [],
+  "currentSshSessionIps": ["203.0.113.10"],
+  "pending": false,
+  "pendingPath": "/var/lib/mpc-auth-docker/pending-ssh-access.json",
+  "updatedAt": "",
+  "lastError": "",
+  "recoveryHint": "If both listed IPs are lost, use the VPS provider console to clear /var/lib/mpc-auth-docker/ssh-access-state.json and restore world-open key-only SSH."
+}
+```
+
+<a id="post-ssh-setaccess"></a>
+#### `POST /ssh/setAccess`
+
+Management-signed JSON (canonical body with **`clientSig`** cleared for verification):
+
+```json
+{
+  "nonce": 14,
+  "clientSig": "…",
+  "nodeKey": "<128-hex>",
+  "enabled": true,
+  "entries": ["203.0.113.10", "198.51.100.20"]
+}
+```
+
+- **`enabled`**: **`true`** to apply the allowlist; **`false`** to disable it.
+- **`entries`**: IPv4/IPv6 addresses or CIDRs. Enabling requires **at least two distinct IP addresses**.
+- When enabling, the current SSH session IP must be inside the new allowlist.
+- Writes **`pending-ssh-access.json`**. Host systemd applies UFW/iptables rules for TCP **22**.
+- **`503`** when **`MPC_AUTH_SSH_ACCESS_PENDING_FILE`** / host **`mpc-auth-ssh-access-pending.path`** is not configured.
+
+**Response `data`:** **`enabled`**, **`entries`**, **`message`**.
+
 <a id="get-vpn-status"></a>
 #### `GET /vpn/status`
 
-Returns WireGuard VPN automation status for the **VPN Panel** in continuumdao-node-app. Read JWT on the management port (same as other attached-node reads).
+Returns WireGuard VPN automation status for the **VPN Panel** in continuumdao-node-app. Loopback / SSH-tunnel attach (same as other attached-node reads). Admin VPN is full tunnel only and cannot reach the node API, agent, or SSH.
 
 **Response `data` (typical):**
 ```json
@@ -534,11 +598,10 @@ Returns WireGuard VPN automation status for the **VPN Panel** in continuumdao-no
   "serverAddress": "10.8.0.1/24",
   "vpnNetworkCidr": "10.8.0.0/24",
   "endpointHost": "203.0.113.50",
-  "profiles": ["split", "full"],
+  "profiles": ["full"],
   "clientConfigured": true,
   "pendingVpnPath": "/var/lib/mpc-auth-docker/pending-vpn.json",
-  "managementViaVpn": "http://10.8.0.1:8080",
-  "profile": "split",
+  "profile": "full",
   "obfuscation": "none",
   "obfuscationAvailable": true,
   "shadowsocksListenPort": 8388,
@@ -556,12 +619,12 @@ Returns WireGuard VPN automation status for the **VPN Panel** in continuumdao-no
 
 - **`available`**: **`true`** when **`MPC_AUTH_VPN_PENDING_FILE`** / **`MpcAuthVpnPendingPath`** is configured in compose (host apply via systemd on VPS/Linux Docker Desktop, or WSL/macOS watcher on Docker Desktop).
 - **`active`**: read from host **`vpn-state.json`** (written by **`mpc-auth-vpn-enable.sh`** / **`disable`**).
-- **`profile`**: last applied host profile (**`split`** or **`full`**) when active.
+- **`profile`**: **`full`** when active. Empty or retired **`split`** is treated as **`full`**.
 - **`obfuscation`**: **`none`** or **`shadowsocks`** — from **`vpn-state.json`** when active; **`none`** when inactive.
 - **`obfuscationAvailable`**: **`true`** when host has **`ssserver`** on **`PATH`** and host profile supports obfuscation (**VPS**, **Linux Docker Desktop**). **`false`** on WSL/macOS desktop profiles until fully validated (panel should hide the toggle).
 - **`shadowsocksListenPort`** / **`shadowsocksMethod`**: from **`configs.yaml`** **`Shadowsocks.*`** and persisted server config.
 - **`directWireGuardBlocked`**: **`true`** when obfuscation is active and host blocks public UDP **`51820`** (iptables **`! -i lo`** DROP).
-- **`dnsFilter`**: node-level resolver **`none`** (default), **`blocky`**, or **`dnsmasq`**. Applies to the operator full-tunnel profile and to peer egress. Split-tunnel client configs have no **`DNS`** line.
+- **`dnsFilter`**: node-level resolver **`none`** (default), **`blocky`**, or **`dnsmasq`**. Applies to the operator full-tunnel profile and to peer egress.
 - **`availableDnsFilters`**: engines the host can run (**`blocky`** and/or **`dnsmasq`**). Empty on desktop/WSL, when systemd automation is off, or until **`systemd/install-mpc-auth-docker-systemd.sh`** has written **`vpn-host-dns-filter.json`** and the binary is installed. **`none`** is always valid and is not listed.
 - **`dnsFilterCapabilitiesPath`**: that capabilities file (empty when unset).
 - **`endpointHost`**: public IP/hostname for the WireGuard client **`Endpoint`** on **this** node when **`obfuscation`** is **`none`**. When **`shadowsocks`**, client **`Endpoint`** is **`127.0.0.1:<localTunnelPort>`** (default **`51821`**) via **`sslocal`** tunnel — **`endpointHost`** still identifies the Shadowsocks server address for **`sslocal`** JSON.
@@ -592,19 +655,19 @@ Management-signed JSON (canonical body with **`clientSig`** cleared for verifica
   "clientSig": "0x… or 128-hex-ed25519",
   "nodeKey": "<128-hex from GET /getNodeKey>",
   "enabled": true,
-  "profile": "split",
+  "profile": "full",
   "obfuscation": "shadowsocks"
 }
 ```
 
 - **`enabled`**: **`true`** to bring up **`wg0`** on the host; **`false`** to tear it down.
-- **`profile`**: **`split`** (default) — client **`AllowedIPs`** = VPN subnet only; reach management API at **`http://10.8.0.1:8080`** via host **`socat`** proxy. **`full`** — client routes **`0.0.0.0/0, ::/0`**; host enables NAT (**`PostUp`** on **`wg0`**).
+- **`profile`**: **`full`**. Empty or retired **`split`** becomes **`full`**. Client **`AllowedIPs = 0.0.0.0/0`**. Host enables NAT on **`wg0`**. Node attach stays on the SSH tunnel.
 - **`obfuscation`**: **`none`** (default) — direct UDP **`51820`**. **`shadowsocks`** — generate/read Shadowsocks password, write **`/var/lib/mpc-auth-docker/shadowsocks/ssserver.json`**, include **`obfuscation`** in **`pending-vpn.json`**. Rejected with **`400`** when **`obfuscationAvailable`** is **`false`**.
 
 On first enable, mpc-auth generates server/client WireGuard keypairs under **`/var/lib/mpc-auth-docker/wireguard/`**, writes **`wg0.conf`**, then atomically writes **`pending-vpn.json`**:
 
 ```json
-{ "action": "enable", "profile": "split", "obfuscation": "shadowsocks", "dnsFilter": "none", "dnsUpstream": "1.1.1.1" }
+{ "action": "enable", "profile": "full", "obfuscation": "shadowsocks", "dnsFilter": "none", "dnsUpstream": "1.1.1.1" }
 ```
 
 **`dnsFilter`** and **`dnsUpstream`** are the current engine and **`WireGuard.FullTunnelDns`**. Host **`enable`** keeps the engine; it does not change it. Use **`POST /vpn/setDnsFilter`** to change the resolver without restarting WireGuard.
@@ -630,7 +693,7 @@ Management-signed JSON (canonical body with **`clientSig`** cleared for verifica
 **`engine`**: **`none`**, **`blocky`**, or **`dnsmasq`**. Sets the node-level DNS ad-blocking resolver without restarting WireGuard.
 
 - **`none`** — full-tunnel and egress client configs use **`WireGuard.FullTunnelDns`** (default **`1.1.1.1`**). No local resolver.
-- **`blocky`** or **`dnsmasq`** — full-tunnel admin **`DNS`** is the **`wg0`** gateway (host from **`ServerAddressCidr`**); egress client **`DNS`** is the **`wg-egress`** gateway. The resolver forwards other names to **`FullTunnelDns`**. Split-tunnel configs still have no **`DNS`** line.
+- **`blocky`** or **`dnsmasq`** — full-tunnel admin **`DNS`** is the **`wg0`** gateway (host from **`ServerAddressCidr`**); egress client **`DNS`** is the **`wg-egress`** gateway. The resolver forwards other names to **`FullTunnelDns`**. Host INPUT allows DNS 53 from the VPN CIDR only while the filter is on.
 - An engine other than **`none`** uses the same veCTM billing and **`peerTunnelCodecAligned`** gate as VPN enable. **`none`** does not.
 - Writes **`dnsFilter`** into **`vpn-state.json`** and the egress store, then pending JSON with **`"action":"dnsFilter"`** and **`dnsUpstream`**. Host automation runs only **`mpc-auth-vpn-dns-filter.sh`**.
 - One resolver, bound only to live WireGuard gateway IPv4s (**`mpc-auth-blocky.service`** or **`mpc-auth-dnsmasq.service`**). While filtering is on, iptables NAT redirects UDP/TCP **53** on **`wg0`** and **`wg-egress`** to local **:53**. DNS-over-HTTPS still bypasses that redirect.
@@ -649,11 +712,11 @@ Management-signed JSON:
   "nonce": 11,
   "clientSig": "…",
   "nodeKey": "<128-hex>",
-  "profile": "split"
+  "profile": "full"
 }
 ```
 
-Returns WireGuard client configuration. When **`obfuscation`** is **`none`**, response **`data`** includes **`configText`** and **`filename`** (legacy shape).
+Returns WireGuard client configuration. When **`obfuscation`** is **`none`**, response **`data`** includes **`configText`** and **`filename`** (legacy shape). Empty or retired **`split`** is treated as **`full`**.
 
 When **`obfuscation`** is **`shadowsocks`** (read from **`vpn-state.json`** or request body override), **`data`** includes:
 
@@ -668,7 +731,22 @@ When **`obfuscation`** is **`shadowsocks`** (read from **`vpn-state.json`** or r
 
 Contains the **client private key** and **Shadowsocks password** — treat like secrets; only download over TLS or SSH tunnel.
 
-**Split profile:** **`AllowedIPs = 10.8.0.0/24`** (or **`WireGuard.VpnNetworkCidr`**). No **`DNS`** line. **Full profile:** **`AllowedIPs = 0.0.0.0/0, ::/0`**, and **`DNS`** is the **`wg0`** gateway when **`dnsFilter`** is **`blocky`** or **`dnsmasq`**, otherwise **`WireGuard.FullTunnelDns`** (default **`1.1.1.1`**). Egress client configs use the same rule with the **`wg-egress`** gateway when filtering is on.
+**Admin client config:** **`AllowedIPs = 0.0.0.0/0`**, and **`DNS`** is the **`wg0`** gateway when **`dnsFilter`** is **`blocky`** or **`dnsmasq`**, otherwise **`WireGuard.FullTunnelDns`** (default **`1.1.1.1`**). Download name is **`cont-full.conf`**. Egress client configs use the same DNS rule with the **`wg-egress`** gateway when filtering is on.
+
+<a id="post-vpn-rotatekeys"></a>
+#### `POST /vpn/rotateKeys`
+
+Management-signed JSON:
+
+```json
+{
+  "nonce": 13,
+  "clientSig": "…",
+  "nodeKey": "<128-hex>"
+}
+```
+
+Regenerates admin WireGuard server/client keys and any existing Shadowsocks / obfuscator passwords under **`/var/lib/mpc-auth-docker/`**, rewrites server configs, and rotates matching egress files when present. Previous client configs stop working. If VPN or egress sharing is active, host automation reloads the new server configs. Download a new **full-tunnel** config from the VPN Panel. Node attach stays on the SSH tunnel; VPN remains a network path only and cannot reach the node API, agent, or SSH. **`POST /vpn/clientConfig`** stays management-signed.
 
 Logic reference: **`scripts/lib/mpc-auth-vpn-shadowsocks-config.py`** **`client`** subcommand.
 
@@ -933,7 +1011,7 @@ Returns the current **application release** version (semver string) and the date
 
 **Docker tag vs. `data.version`:** Your compose file may pull **`continuumdao/mpc-auth:latest`** (default in mpc-config templates) or any other registry tag you set via **`MPC_AUTH_COMPOSE_APP_IMAGE`**. That tag only selects **which image** to run. The **`version`** field here is **not** the Docker tag: it is the **mpc-auth build version** compiled into the binary when that image was produced (e.g. **`v1.1`**). So after **`docker compose pull`** and **`docker compose up -d`**, use **`GET /version`** on the management or public discovery port (per your deployment) to read the **semver of the running app**. Official **`latest`** builds should still embed a normal semver in the binary (so operators see **`v1.1`** in **`data.version`** even though the image reference is **`…:latest`**).
 
-Also served on **PublicDiscoveryPort** (e.g. **18080**) when that listener is split from **ManagementAPIsPort**. **Not** registered on **Browser HTTPS** (**8443**); use discovery or management URL (no JWT for this route).
+Also served on **PublicDiscoveryPort** (e.g. **18080**) when that listener is split from **ManagementAPIsPort**. Use discovery or management URL.
 
 **Diagnostics:** `data.cggmp24UpstreamGitRev` and **`data.givreUpstreamGitRev`** are git revisions of the Lockness **cggmp21** and **givre** crates pinned in the build (via CGO FFI). Each is **non-empty** only when the binary was built with **`-tags rust`** and the corresponding FFI library is linked; default builds omit them (empty string). Use them to confirm which upstream revision an image was compiled against.
 
@@ -1058,7 +1136,7 @@ curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getMachineInfo?refresh=true"
 #### `GET /getNodeKey`
 Returns the node's unique public key (node ID). This is the 128-character hex string that identifies the node in MPC operations.
 
-Also served on **PublicDiscoveryPort** (e.g. **18080**) when that listener is split from **ManagementAPIsPort** — see [Public discovery HTTP](#public-discovery-http). **Not** registered on **Browser HTTPS** (**8443**); use discovery or management URL (no JWT for this route).
+Also served on **PublicDiscoveryPort** (e.g. **18080**) when that listener is split from **ManagementAPIsPort** — see [Public discovery HTTP](#public-discovery-http). Use discovery or management URL.
 
 **Response:**
 ```json
@@ -1077,7 +1155,7 @@ curl "http://localhost:18080/getNodeKey"   # when PublicDiscoveryPort is split (
 
 <a id="get-getnodemgtkey"></a>
 #### `GET /getNodeMgtKey`
-Returns the **`NodeMgtKey`** configured for this node (Ethereum address: `0x` plus 40 hex from `configs.yaml` / `NodeMgtKey` env). **`data`** is that string. **No authentication** on the management HTTP port or on **PublicDiscoveryPort** (see [Public discovery HTTP](#public-discovery-http)). On **Browser HTTPS** / **BrowserLoopbackReadHTTP**, **GET** requests require **JWT** like other routes on those listeners—use the management or discovery base URL when you need this value without JWT.
+Returns the **`NodeMgtKey`** configured for this node (Ethereum address: `0x` plus 40 hex from `configs.yaml` / `NodeMgtKey` env). **`data`** is that string. **No authentication** on the management HTTP port or on **PublicDiscoveryPort** (see [Public discovery HTTP](#public-discovery-http)). Remote operators reach management over the SSH tunnel.
 
 Use this address with [`GET /getNodeMgtKeyNonce`](#get-getnodemgtkeynonce) and Ethereum wallet **`personal_sign`** for management API requests signed by the Ethereum key.
 
@@ -1293,8 +1371,7 @@ Used so the node-app management modal can **OK** without **`sign-clipboard`**. T
 
 **Auth (do not skip):**
 
-- **Browser HTTPS** / **BrowserLoopbackReadHTTP:** require the existing **read JWT** (`Authorization: Bearer <JWT>`), same gate as **`POST /agent/chat`**.
-- **Plain management port** (e.g. **`:8080`**): allow **loopback `RemoteAddr`**, or **`Host` `127.0.0.1` / `localhost` / `::1`** (same Host gate as `fetchBootstrapKey`; needed when Docker publishes `127.0.0.1:8080:8080` and the container sees a bridge `RemoteAddr`). Do not allow WAN hosts. Keep the management port published on host loopback only.
+- **Management port** (e.g. **`:8080`**, SSH-tunnel attach): allow **loopback `RemoteAddr`**, or **`Host` `127.0.0.1` / `localhost` / `::1`** (same Host gate as `fetchBootstrapKey`; needed when Docker publishes `127.0.0.1:8080:8080` and the container sees a bridge `RemoteAddr`). Do not allow WAN hosts. Keep the management port published on host loopback only.
 - Never logs seed, PEM, or the signature.
 
 **Request body:**
@@ -1311,19 +1388,13 @@ Used so the node-app management modal can **OK** without **`sign-clipboard`**. T
 
 **Response (success):** `{ "code": 0, "error": "", "data": { "signature": "<128 hex>" } }`
 
-**Response (failure):** `403` if JWT/loopback gate fails (`requires read JWT or loopback HTTP`). `400` with short **`error`**: **`public key not allowed`**, **`no local private key`**, or **`message not a management body for this node`**.
+**Response (failure):** `403` if the loopback gate fails (`requires loopback HTTP`). `400` with short **`error`**: **`public key not allowed`**, **`no local private key`**, or **`message not a management body for this node`**.
 
 **Swagger:** **`#/definitions/node.SignLocalEd25519MessagePost`**, **`#/definitions/node.SignLocalEd25519MessageResult`**.
 
 **Example:**
 ```bash
-# Browser HTTPS / loopback HTTP: send the read JWT
-curl -sS -X POST "$MPC_AUTH_URL:$MANAGEMENT_PORT/signLocalEd25519Message" \
-  -H 'Content-Type: application/json' \
-  -H "Authorization: Bearer $READ_JWT" \
-  -d '{"message":"{\"nonce\":1,\"clientSig\":\"\",\"nodeKey\":\"<128-hex>\"}","publicKey":"<64-hex>"}'
-
-# Plain :8080 from the node itself (loopback client; no JWT)
+# Loopback / SSH-tunnel attach to management :8080
 curl -sS -X POST "http://127.0.0.1:$MANAGEMENT_PORT/signLocalEd25519Message" \
   -H 'Content-Type: application/json' \
   -d '{"message":"{\"nonce\":1,\"clientSig\":\"\",\"nodeKey\":\"<128-hex>\"}","publicKey":"<64-hex>"}'
@@ -1331,7 +1402,7 @@ curl -sS -X POST "http://127.0.0.1:$MANAGEMENT_PORT/signLocalEd25519Message" \
 
 <a id="get-localed25519privatekeyavailable"></a>
 #### `GET /localEd25519PrivateKeyAvailable`
-Management listener only (**not** on **`PublicDiscoveryPort`**). Same JWT / loopback gate as [`POST /signLocalEd25519Message`](#post-signlocaled25519message). Returns whether the requested allowed Ed25519 key has a readable private file on this node. Never returns paths or key material.
+Management listener only (**not** on **`PublicDiscoveryPort`**). Same loopback gate as [`POST /signLocalEd25519Message`](#post-signlocaled25519message). Returns whether the requested allowed Ed25519 key has a readable private file on this node. Never returns paths or key material.
 
 **Query:** **`publicKey`** (64 hex). Missing / disallowed / no file → **`localPrivateKeyAvailable`: false** (still `code: 0` when the gate passes).
 
@@ -1341,8 +1412,7 @@ Management listener only (**not** on **`PublicDiscoveryPort`**). Same JWT / loop
 
 **Example:**
 ```bash
-curl -sS "$MPC_AUTH_URL:$MANAGEMENT_PORT/localEd25519PrivateKeyAvailable?publicKey=<64-hex>" \
-  -H "Authorization: Bearer $READ_JWT"
+curl -sS "http://127.0.0.1:$MANAGEMENT_PORT/localEd25519PrivateKeyAvailable?publicKey=<64-hex>"
 ```
 
 <a id="post-addmanagementkey"></a>
@@ -1823,7 +1893,7 @@ Returns the MQTT broker TLS CA certificate as PEM text.
 
 **Resolved `path` (in order):** env **`MQTT_BROKER_CA_HOST_PATH`**; **`MQTTTLS.CAFile`** from merged config (including **`MQTT_TLS_CA_FILE`**); else **`mosquitto/config/certs/ca.crt`** relative to the process working directory.
 
-**JWT:** On Browser HTTPS / loopback read listeners, **`GET`** requires a bearer token—see [Browser HTTPS and loopback HTTP (JWT)](#browser-https-and-loopback-http-jwt). Plain **`ManagementAPIsPort`** does not apply JWT to this route.
+**Attach:** Call this on the loopback management port (SSH tunnel). MQTT TLS CA material is unchanged.
 
 **Response (`code === 0`):**
 ```json
@@ -1840,36 +1910,6 @@ Returns the MQTT broker TLS CA certificate as PEM text.
 **Examples:**
 ```bash
 curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getMSQTTKey"
-curl -H "Authorization: Bearer <JWT>" "https://localhost:8443/getMSQTTKey"
-```
-
-<a id="get-getwebtlskey"></a>
-#### `GET /getWebTLSKey`
-
-Returns the Browser HTTPS server certificate as PEM text (the public certificate used for TLS on the browser-facing HTTPS listener, typically **`browser.crt`**).
-
-**`data`:** `{ "path", "certPem" }`. **Error** if the file is missing.
-
-**Resolved `path` (in order):** env **`WEB_TLS_BROWSER_CRT_HOST_PATH`**; **`BrowserHTTPS.CertFile`** from merged `configs.yaml` when non-empty (e.g. **`/webTLS/config/certs/browser.crt`** in Docker); else **`webTLS/config/certs/browser.crt`** relative to the process working directory.
-
-**JWT:** On Browser HTTPS / loopback read listeners, **`GET`** requires a bearer token—see [Browser HTTPS and loopback HTTP (JWT)](#browser-https-and-loopback-http-jwt). Plain **`ManagementAPIsPort`** does not apply JWT to this route.
-
-**Response (`code === 0`):**
-```json
-{
-  "code": 0,
-  "error": "",
-  "data": {
-    "path": "/path/to/webTLS/config/certs/browser.crt",
-    "certPem": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"
-  }
-}
-```
-
-**Examples:**
-```bash
-curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getWebTLSKey"
-curl -H "Authorization: Bearer <JWT>" "https://localhost:8443/getWebTLSKey"
 ```
 
 <a id="post-postmqttkey"></a>
@@ -2055,7 +2095,7 @@ Returns comprehensive health status including MQTT connection, subscriptions, an
 - `mongodb.error`: Error message if MongoDB connection failed
 - `vpn.available`: `true` when VPN host automation is configured (`MPC_AUTH_VPN_PENDING_FILE` in compose)
 - `vpn.active`: `true` when host WireGuard **`wg0`** is up (from **`vpn-state.json`**)
-- `vpn.profile`: `"split"` or `"full"` when active; empty when inactive
+- `vpn.profile`: `"full"` when active; empty when inactive
 - `vpn.obfuscation`: `"none"` or `"shadowsocks"` when active (informational)
 - `vpn.directWireGuardBlocked`: `true` when obfuscation blocks public UDP **`51820`**
 
@@ -3186,14 +3226,14 @@ Cloud LLM settings for the **node agent** (MCP chat / in-app agent) are stored i
 | **Docker** | **`./agent_llm_config`** bind-mounted to **`/app/agent_llm_config`** (same pattern as **`database_backups/`**) |
 | **Provisioning** | **`process_config.sh`** sets **`AgentLlmConfigDir`**, creates runtime **`./agent_llm_config/`** (gitignored on nodes; seeded from **`agent_llm_config.defaults/`** once per file if missing), including **`Skills/`**, **`trade-desk.yaml`**, **`protocol-trade.yaml`**, **`cron/trade-cron.yaml`**, **`cron/`**, **`cron/runs/`**, **`conversations/`** at runtime), and sets compose env by default; use **`--no-agent-llm-config-path`** or **`PROCESS_CONFIG_SKIP_AGENT_LLM_CONFIG_PATH=1`** to skip |
 | **Write** | Atomic temp file + `rename`; file mode **0640**; parent dirs **0755** |
-| **Listeners** | **ManagementAPIsPort**, **Browser HTTPS** (`:8443`), **BrowserLoopbackReadHTTP** (SSH tunnel), and plain co-located attach — same route registration as other management APIs |
+| **Listeners** | **ManagementAPIsPort** (loopback; SSH-tunnel attach) — same route registration as other management APIs |
 
-**Where served:** All three routes are on the attach URL family the wallet UI already uses (`https` / loopback / plain). **`GET /agentLlmConfigStatus`** follows [Browser HTTPS and loopback HTTP (JWT)](#browser-https-and-loopback-http-jwt) on those listeners. **`POST`** routes are **not** JWT-gated; use **management-key signature** like `POST /postChainDetails`.
+**Where served:** Management port over loopback / SSH-tunnel attach. **`POST`** routes use **management-key signature** like `POST /postChainDetails`.
 
 <a id="get-agentllmconfigstatus"></a>
 #### `GET /agentLlmConfigStatus`
 
-**Auth:** On **Browser HTTPS** and **BrowserLoopbackReadHTTP**, **`Authorization: Bearer <read JWT>`** (same RS256 read JWT as other GETs on those listeners). On plain **ManagementAPIsPort** / co-located attach, same rules as other GETs on that listener (no JWT when the port is not JWT-enabled).
+**Auth:** Loopback / SSH-tunnel attach to **ManagementAPIsPort**.
 
 **Response `data`:**
 ```json
@@ -3219,8 +3259,7 @@ Cloud LLM settings for the **node agent** (MCP chat / in-app agent) are stored i
 
 **Example:**
 ```bash
-curl -H "Authorization: Bearer <JWT>" "https://localhost:8443/agentLlmConfigStatus"
-curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/agentLlmConfigStatus"   # plain management when no JWT
+curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/agentLlmConfigStatus"
 ```
 
 <a id="post-agentllmconfig"></a>
@@ -3292,7 +3331,7 @@ curl -X POST "$MPC_AUTH_URL:$MANAGEMENT_PORT/agentLlmApiKey" \
 
 Same storage pattern as the LLM API key: file next to `agent-llm-config.json` (`agent-technocore.json`), masked status, management-signed writes. **Never** store the Ed25519 private key in Variables or paste it into Agent Chat. The node signs room posts (`POST /agentTechnocoreAnnounce`) and detached payloads (`POST /agentTechnocoreSign`) in-process; MCP/SDK tools never receive the private key.
 
-**Where served:** Same attach URL family as LLM config. **`GET /agentTechnocoreStatus`** follows [Browser HTTPS and loopback HTTP (JWT)](#browser-https-and-loopback-http-jwt). **`POST`** routes use **management-key signature**.
+**Where served:** Same attach URL family as LLM config. **`POST`** routes use **management-key signature**.
 
 <a id="get-agenttechnocorestatus"></a>
 #### `GET /agentTechnocoreStatus`
@@ -3380,12 +3419,12 @@ When `room` is set, it is included between `nodeKey` and `text`:
 
 ### ContinuumDAO forum session (local MongoDB)
 
-Stored in **`LocalForumSession`**, one document per KeyGen address (local node only; not propagated). Web chat and Telegram webhook turns share this row. The continuum MCP server reads it with **`GET /getForumSession`** on the **management port** (no read JWT). Browser HTTPS and loopback-read HTTP require a read JWT on GET and on these POSTs. Other callers send a management signature. Forum sign-out deletes the row so a revoked ticket is not reused.
+Stored in **`LocalForumSession`**, one document per KeyGen address (local node only; not propagated). Web chat and Telegram webhook turns share this row. The continuum MCP server reads it with **`GET /getForumSession`** on the **management port**. Loopback / SSH-tunnel attach is required for GET. Writes accept loopback or a management signature. Forum sign-out deletes the row so a revoked ticket is not reused.
 
 <a id="get-getforumsession"></a>
 #### `GET /getForumSession`
 
-**Auth:** None on the management port. **Read JWT** on Browser HTTPS / loopback-read HTTP.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Query:** `address` (required). Normalized to lowercase `0x` + 40 hex.
 
@@ -3394,7 +3433,7 @@ Stored in **`LocalForumSession`**, one document per KeyGen address (local node o
 <a id="post-setforumsession"></a>
 #### `POST /setForumSession`
 
-**Auth:** Read JWT or loopback on Browser HTTPS / loopback-read HTTP. Otherwise a management signature over canonical JSON with **`clientSig` cleared**.
+**Auth:** Loopback, or a management signature over canonical JSON with **`clientSig` cleared**.
 
 **Canonical signed bytes** (optional `uid` / `username` omitted when empty; field order is struct order):
 ```json
@@ -3431,7 +3470,7 @@ The shield key is a `personal_sign` of the text `RAILGUN_SHIELD`. When that sign
 <a id="get-getkeygenrailgun"></a>
 #### `GET /getKeyGenRailgun`
 
-**Auth:** None on the management port. **Read JWT** on Browser HTTPS / loopback-read HTTP.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Query:** `id` (KeyGen request id).
 
@@ -3440,7 +3479,7 @@ The shield key is a `personal_sign` of the text `RAILGUN_SHIELD`. When that sign
 <a id="post-keygenrailgunensure"></a>
 #### `POST /keyGenRailgunEnsure`
 
-**Auth:** **Read JWT** or loopback.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Request:** `{ "keyGenId", "chainId"? }`.
 
@@ -3451,7 +3490,7 @@ The shield key is a `personal_sign` of the text `RAILGUN_SHIELD`. When that sign
 <a id="post-keygenrailgunscan"></a>
 #### `POST /keyGenRailgunScan`
 
-**Auth:** **Read JWT** or loopback.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Request:** `{ "keyGenId", "chainId" }`.
 
@@ -3484,7 +3523,7 @@ The shield key is a `personal_sign` of the text `RAILGUN_SHIELD`. When that sign
 <a id="post-keygenrailgunfeequote"></a>
 #### `POST /keyGenRailgunFeeQuote`
 
-**Auth:** **Read JWT** or loopback.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Request:** `{ "keyGenId", "chainId", "tokenAddress", "amountWei", "kind", "recipientAddress"?, "memoText"? }`. `kind` is `shield`, `transfer`, or `unshield`. `amountWei` is a decimal integer string and may be `0`.
 
@@ -3495,7 +3534,7 @@ The shield key is a `personal_sign` of the text `RAILGUN_SHIELD`. When that sign
 <a id="post-keygenrailgunbroadcasters"></a>
 #### `POST /keyGenRailgunBroadcasters`
 
-**Auth:** **Read JWT** or loopback.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Request:** `{ "keyGenId", "spendId" }`.
 
@@ -3541,7 +3580,7 @@ The shield key is a `personal_sign` of the text `RAILGUN_SHIELD`. When that sign
 
 **Behavior:** The originator marks the spend `shelved`. A shelved spend is not agreed or executed. Other nodes do not call this route.
 
-**Errors for these routes:** Ensure, scan, fee quote, and the broadcaster list return **401** `read JWT required` when the caller is not loopback and has no read JWT. Private transfer, unshield, agree, reject, execute, and shelve return **401** when the management signature is missing or does not match the body. **400** when `keyGenId` is missing, the KeyGen quorum is below 2, or this node has no share. **502** when continuum-mcp is unreachable or returns an error (no wallet on the KeyGen, no RPC gateway, no broadcaster).
+**Errors for these routes:** Ensure, scan, fee quote, and the broadcaster list return **401** `read JWT required` when the caller is not loopback. Private transfer, unshield, agree, reject, execute, and shelve return **401** when the management signature is missing or does not match the body. **400** when `keyGenId` is missing, the KeyGen quorum is below 2, or this node has no share. **502** when continuum-mcp is unreachable or returns an error (no wallet on the KeyGen, no RPC gateway, no broadcaster).
 
 ### Agent environment variables (local MongoDB)
 
@@ -3550,7 +3589,7 @@ Stored in the base MongoDB database collection **`LocalAgentEnvironmentVariables
 <a id="get-listenvironmentvariables"></a>
 #### `GET /listEnvironmentVariables`
 
-**Auth:** None on management port (same class as **`GET /getChainDetails`**). Browser HTTPS / loopback: no read JWT required.
+**Auth:** None on management port (same class as **`GET /getChainDetails`**).
 
 **Response data:**
 ```json
@@ -3843,7 +3882,7 @@ Each skill: **`initialLoad`** — when true, content is injected as a **system**
 <a id="post-previewskilldocument"></a>
 #### `POST /previewSkillDocument`
 
-**Auth:** Read JWT on Browser HTTPS / loopback. No management signature. Does not write a skill.
+**Auth:** Loopback / SSH-tunnel attach. No management signature. Does not write a skill.
 
 **Body:** `{ "dataBase64", "filename?" }` — a PDF, max 10 MB. Response data: `{ "text", "truncated", "format": "md" }`. Text is capped at 64k characters. Images are not transcribed. A PDF with no text layer returns an error.
 
@@ -3933,7 +3972,7 @@ Editable host YAML files share one management API. Each has bundled defaults und
 <a id="get-gethostyamlconfig"></a>
 #### `GET /getHostYamlConfig`
 
-**Auth:** Management API (same as **`GET /listSkills`** — no read JWT on plain management port).
+**Auth:** Management API (same as **`GET /listSkills`**).
 
 **Query:** **`kind`** — one of **`trade-desk`**, **`protocol-trade`**, **`orchestration-plan`**, **`agent-intent-rules`**, **`continuum-dao-vote-policy`**, **`mpa-plugin-review`**, **`cron-trade`**.
 
@@ -3997,7 +4036,7 @@ Editable host YAML files share one management API. Each has bundled defaults und
 <a id="get-getcrontradeanalysisexample"></a>
 #### `GET /getCronTradeAnalysisExample`
 
-**Auth:** Management API (same as **`GET /getHostYamlConfig`** — no read JWT on plain management port).
+**Auth:** Management API (same as **`GET /getHostYamlConfig`**).
 
 **Behavior:** Returns the bundled **`agent_llm_config.defaults/cron/trade_analysis_cron.example.md`** file only. There is no runtime install path — operators copy the **`content`** into a custom cron job **`message`** (or use it as a starting point when editing an active job).
 
@@ -4053,7 +4092,7 @@ Scheduled agent tasks run inside the mpc-auth process (no extra ports). Each **a
 <a id="get-listcronjobs"></a>
 #### `GET /listCronJobs`
 
-**Auth:** Read JWT on Browser HTTPS / loopback when JWT applies; plain management port has no JWT.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Response data:** `{ "jobs": [ … ], "activeJobs": [ … ], "availableCatalog": [ { "name", "enabled", "schedule", "message"?, "deleteAfterRun"?, "instantHookEligible"? } ] }` — **`jobs`** and **`activeJobs`** list the same active summaries (**message body omitted**). Each summary includes **`instantHook`** and **`instantHookEligible`** when set. **`availableCatalog`**: rows from **`agent_llm_config.defaults/cron/jobs.json`** not yet active on this node by name.
 
@@ -4071,7 +4110,7 @@ Scheduled agent tasks run inside the mpc-auth process (no extra ports). Each **a
 
 **Query:** `jobId` (required), optional `limit` (default **50**).
 
-**Auth:** Read JWT when applicable.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Response data:** `{ "jobId", "runs": [ { "runId", "startedAt", "finishedAt"?, "status", "trigger"?, "error"?, "assistantPreview"? } ] }`. **`trigger`** is **`instant`** for an arrival run and **`manual`** for **`POST /runCronJob`**.
 
@@ -4229,7 +4268,7 @@ Bundled templates ship in **mpc-config** under **`agent_llm_config.defaults/hook
 <a id="get-listwebhooks"></a>
 #### `GET /listWebhooks`
 
-**Auth:** Read JWT on Browser HTTPS / loopback when JWT applies; plain management port has no JWT.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Response data:** `{ "activeWebhooks": [ … ], "availableCatalog": [ { "name", "type", "prompt", "enabled" } ], "webhooks": [ … ] }` — `webhooks` mirrors `activeWebhooks` for backward compatibility. Omits secret values.
 
@@ -4341,7 +4380,7 @@ This is the node API behind MCP **`send_telegram_message`**. It is not a reply t
 <a id="get-gettelegramwebhookngrokguide"></a>
 #### `GET /getTelegramWebhookNgrokGuide`
 
-**Auth:** Same as **`GET /listWebhooks`** (read JWT when JWT applies).
+**Auth:** Same as **`GET /listWebhooks`**.
 
 **Response data:** `{ "content": "<markdown>", "path": "<bundled file path on node>", "filename": "hooks/TELEGRAM_WEBHOOK_NGROK.md" }` — contents of **`agent_llm_config.defaults/hooks/TELEGRAM_WEBHOOK_NGROK.md`** (manual ngrok Agent Endpoint setup). Canonical copy also in **`docs/TELEGRAM_WEBHOOK_NGROK.md`** (mpc-config).
 
@@ -4364,13 +4403,13 @@ Requires **`MPC_AUTH_TELEGRAM_NGROK_PENDING_FILE`** / **`MPC_AUTH_TELEGRAM_NGROK
 |----------|---------|
 | **`NGROK_AUTHTOKEN`** | ngrok dashboard authtoken |
 | **`TELEGRAM_BOT_TOKEN`** | Bot token from @BotFather |
-| **`TELEGRAM_OPERATOR_CHAT_ID`** | Private chat id for MCP **`send_telegram_message`**. Auto-stored on first inbound after `/start`. |
-| **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** (or job **`secretEnvVar`**) | **`secret_token`** for Telegram **`setWebhook`** |
+| **`TELEGRAM_OPERATOR_CHAT_ID`** | Private chat id for MCP **`send_telegram_message`**. Auto-stored on first inbound after `/start`. **Outbound notify only** — not an inbound allow-list. |
+| **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** (or job **`secretEnvVar`**) | **`secret_token`** for Telegram **`setWebhook`**. Rotate before exposing **18090** via ngrok. |
 
 <a id="get-telegramngrok-status"></a>
 #### `GET /telegramNgrok/status`
 
-**Auth:** Read JWT on Browser HTTPS / loopback when JWT applies.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Query:** **`webhookId`** (optional) — when set, **`prerequisites`** reflect that Telegram webhook job; otherwise uses the webhook id from host state.
 
@@ -4502,7 +4541,7 @@ Channel allowlist: **`telegram.channels`** in bundled **`social-search.yaml`** (
 <a id="get-telegramsearch-status"></a>
 #### `GET /telegramSearch/status`
 
-**Auth:** Read JWT on Browser HTTPS / loopback when JWT applies.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Response `data` (typical):**
 ```json
@@ -4621,11 +4660,11 @@ Authorization: Bearer <WEBHOOK_SECRET_*>
 - **Telegram** returns **200** `{ "ok": true }` immediately and replies after the agent turn.
 - Other types return **202 Accepted** after enqueueing the agent turn.
 
-The hook listener binds **`127.0.0.1:18090`** by default (not Browser HTTPS **:8443**). There is no built-in public CA-trusted URL; use **[Telegram ngrok sidecar automation](#telegram-ngrok-sidecar-automation)** from the Webhooks panel, or expose **`AgentHookListenPort`** via a relay, tunnel, or operator reverse proxy (see **[`docs/AGENT_HOOKS.md`](../AGENT_HOOKS.md)**).
+The hook listener binds **`127.0.0.1:18090`** by default (not the dashboard **:3333**). There is no built-in public CA-trusted URL; use **[Telegram ngrok sidecar automation](#telegram-ngrok-sidecar-automation)** from the Webhooks panel, or expose **`AgentHookListenPort`** via a relay, tunnel, or operator reverse proxy (see **[`docs/AGENT_HOOKS.md`](../AGENT_HOOKS.md)**). Rotate **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** before exposing Telegram inbound. Inbound Telegram handling accepts any chat that can reach the bot webhook; **`TELEGRAM_OPERATOR_CHAT_ID`** is outbound notify only, not an inbound allow-list.
 
 #### Telegram chart Mini App (hook listener routes)
 
-These routes are served on the **same hook listener** as **`POST /hooks/inbound/{webhookId}`** (default **`127.0.0.1:18090`**). They are **not** on the management port (**8080**) or Browser HTTPS (**8443**). Expose them the same way as inbound webhooks (ngrok sidecar, tunnel, or reverse proxy to **18090**).
+These routes are served on the **same hook listener** as **`POST /hooks/inbound/{webhookId}`** (default **`127.0.0.1:18090`**). They are **not** on the management port (**8080**) or the dashboard (**3333**). Expose them the same way as inbound webhooks (ngrok sidecar, tunnel, or reverse proxy to **18090**).
 
 When a Telegram hook turn runs **`prepare_chart*`** MCP tools, mpc-auth stores the **`continuum/chart/v1`** envelope in memory and may attach an **Open chart** inline button (`web_app`) whose URL is (the same button is sent again after a later analysis run, along with any other current Mini App buttons):
 
@@ -4739,7 +4778,7 @@ Another Mini App registers its own **`kind`** in mpc-auth and posts to this same
 <a id="post-agentplanstart"></a>
 #### `POST /agent/plan/start`
 
-**Auth:** Read JWT when applicable (same as **`POST /agent/chat`**).
+**Auth:** Loopback / SSH-tunnel attach (same as **`POST /agent/chat`**).
 
 **Request body:**
 ```json
@@ -4781,7 +4820,7 @@ Follow-on also returns **`priorTopLevelMessageId`**, **`priorOrchestratorConvers
 <a id="post-agentplanmode"></a>
 #### `POST /agent/plan/mode`
 
-**Auth:** Read JWT when applicable (same as **`POST /agent/chat`**).
+**Auth:** Loopback / SSH-tunnel attach (same as **`POST /agent/chat`**).
 
 **Request body:**
 ```json
@@ -4800,7 +4839,7 @@ Follow-on also returns **`priorTopLevelMessageId`**, **`priorOrchestratorConvers
 <a id="post-agentorchestrationcontinue"></a>
 #### `POST /agent/orchestration/continue`
 
-**Auth:** Read JWT when applicable (same as **`POST /agent/chat`**).
+**Auth:** Loopback / SSH-tunnel attach (same as **`POST /agent/chat`**).
 
 **Request body:**
 ```json
@@ -4822,7 +4861,7 @@ At least one of **`priorOrchestratorConversationId`** or **`priorTopLevelMessage
 <a id="post-agentplanexecute"></a>
 #### `POST /agent/plan/execute`
 
-**Auth:** Read JWT when applicable (same as **`POST /agent/chat`**).
+**Auth:** Loopback / SSH-tunnel attach (same as **`POST /agent/chat`**).
 
 **Request body:**
 ```json
@@ -4842,7 +4881,7 @@ At least one of **`priorOrchestratorConversationId`** or **`priorTopLevelMessage
 <a id="post-agentchat"></a>
 #### `POST /agent/chat`
 
-**Auth:** **Read JWT** on Browser HTTPS and loopback read HTTP (same as **`GET /agentLlmConfigStatus`**). Plain **management** port (`ManagementAPIsPort`) has no JWT — trusted co-located / LAN attach only.
+**Auth:** Loopback / SSH-tunnel attach to **ManagementAPIsPort** (same as **`GET /agentLlmConfigStatus`**).
 
 **Request body:**
 ```json
@@ -4891,7 +4930,7 @@ Other providers require **`baseUrl`**. If `baseUrl` ends with `/chat`, Ollama na
 
 **Query:** `conversationId` (required)
 
-**Auth:** Read JWT when applicable (see **`POST /agent/chat`**).
+**Auth:** Loopback / SSH-tunnel attach (see **`POST /agent/chat`**).
 
 **Response:** `{ "code": 0, "data": { "conversationId", "messages": [ { "role", "content", "createdAt" } ], "lastChartEnvelope"? } }`
 
@@ -4900,7 +4939,7 @@ When the thread has a chart, **`lastChartEnvelope`** is the persisted `continuum
 <a id="post-agentchatcancel"></a>
 #### `POST /agent/chat/cancel`
 
-**Auth:** Read JWT when applicable.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Request body:** `{ "conversationId": "<uuid>" }`
 
@@ -4909,7 +4948,7 @@ When the thread has a chart, **`lastChartEnvelope`** is the persisted `continuum
 <a id="post-agentchatelicitation"></a>
 #### `POST /agent/chat/elicitation`
 
-**Auth:** Read JWT when applicable.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Request body:** `{ "conversationId", "elicitationId", "action": "accept"|"decline"|"cancel", "content"?: { ... } }`
 
@@ -4918,7 +4957,7 @@ When the thread has a chart, **`lastChartEnvelope`** is the persisted `continuum
 <a id="post-agentchatchartdrawings"></a>
 #### `POST /agent/chat/chart-drawings`
 
-**Auth:** Read JWT when applicable (same as **`POST /agent/chat`**).
+**Auth:** Loopback / SSH-tunnel attach (same as **`POST /agent/chat`**).
 
 **Request body:**
 ```json
@@ -4943,7 +4982,7 @@ When the thread has a chart, **`lastChartEnvelope`** is the persisted `continuum
 <a id="get-agentconversations"></a>
 #### `GET /agent/conversations`
 
-**Auth:** Read JWT when applicable.
+**Auth:** Loopback / SSH-tunnel attach.
 
 **Query:** optional **`hookKind`** — filter by thread class: `orchestrator`, `sub_agent`, `plan`, or `chat`. Orchestrator rows are hook threads whose title starts with **`[Orchestrator]`**; sub-agent rows use **`[Sub-agent]`**; plan rows have **`conversationPurpose: "plan"`**.
 
@@ -4965,7 +5004,7 @@ Removes the persisted thread file and index entry.
 <a id="get-agentmcptools"></a>
 #### `GET /agent/mcp/tools`
 
-**Auth:** Read JWT when applicable (same as **`GET /agentLlmConfigStatus`**).
+**Auth:** Loopback / SSH-tunnel attach (same as **`GET /agentLlmConfigStatus`**).
 
 **Behavior:** mpc-auth connects to the MCP server as an MCP client (`@modelcontextprotocol/go-sdk`), runs **`tools/list`**, and returns summaries. Default server URL from env **`MPC_AGENT_MCP_SERVER_URL`** (`http://continuum-mcp:8446/mcp` in compose). MCP client advertises **elicitation**; **`tools/call`** may trigger **`elicitation/create`** during **`POST /agent/chat`**.
 
@@ -5008,7 +5047,7 @@ On connect failure: **503** with `code: 1`, empty `tools` and `llmTools`, and `t
 #### `GET /getConfiguredNodeKeys`
 Returns node public keys for all configured node addresses in `configs.yaml`. Queries each node's `/getNodeKey` endpoint to retrieve their actual public keys.
 
-**Where served:** Registered on the **management** port and **Browser HTTPS** (GET requires JWT on **8443**). **`GET /getNodeKey`** (used to build this response) is on **PublicDiscoveryPort** / management only — see [Public discovery HTTP](#public-discovery-http).
+**Where served:** Registered on the **management** port (loopback / SSH-tunnel attach). **`GET /getNodeKey`** (used to build this response) is on **PublicDiscoveryPort** / management only — see [Public discovery HTTP](#public-discovery-http).
 
 <a id="peer-getnodekey-probes"></a>
 **Peer probe transport:** Each peer is queried over **HTTP** in order: **`PublicDiscoveryPort`**, then **`ManagementAPIsPort`** (see [Peer `getNodeKey` probes](#peer-getnodekey-probes)).
@@ -5061,8 +5100,6 @@ Returns node public keys for all configured node addresses in `configs.yaml`. Qu
 **Example:**
 ```bash
 curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getConfiguredNodeKeys"
-# Browser HTTPS (JWT required on GET):
-curl -H "Authorization: Bearer <JWT>" "https://localhost:8443/getConfiguredNodeKeys"
 ```
 
 **Use Cases:**

@@ -37,8 +37,6 @@ Options passed through to the install script:
   -i, --ip ADDRESS
   -p, --http-port PORT
       --relay-host HOST
-      --force-browser-certs
-      --no-loopback
       --no-start
       --dry-run
 

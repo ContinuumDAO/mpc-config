@@ -64,6 +64,9 @@ install -m 0755 \
 	"$HERE/mpc-auth-apply-pending-update.sh" \
 	"$HERE/mpc-auth-apply-pending-reboot.sh" \
 	"$HERE/mpc-auth-apply-pending-vpn.sh" \
+	"$HERE/mpc-auth-apply-pending-ssh-access.sh" \
+	"$HERE/mpc-auth-ssh-access-apply.sh" \
+	"$HERE/mpc-auth-sshd-hardening.sh" \
 	"$HERE/mpc-auth-vpn-enable.sh" \
 	"$HERE/mpc-auth-vpn-disable.sh" \
 	"$HERE/mpc-auth-apply-pending-vpn-egress.sh" \
@@ -117,6 +120,10 @@ install -m 0644 \
 	"$HERE/mpc-auth-docker-pending-reboot.service" \
 	"$HERE/mpc-auth-vpn-pending.path" \
 	"$HERE/mpc-auth-vpn-pending.service" \
+	"$HERE/mpc-auth-ssh-access-pending.path" \
+	"$HERE/mpc-auth-ssh-access-pending.service" \
+	"$HERE/mpc-auth-ssh-access-refresh.service" \
+	"$HERE/mpc-auth-ssh-access-refresh.timer" \
 	"$HERE/mpc-auth-bitcoin-core-pending.path" \
 	"$HERE/mpc-auth-bitcoin-core-pending.service" \
 	"$HERE/mpc-auth-wireguard-wg0.service" \
@@ -214,6 +221,17 @@ systemctl restart mpc-auth-vpn-dns-blocklist.timer || systemctl start mpc-auth-v
 
 systemctl enable mpc-auth-vpn-pending.path
 systemctl restart mpc-auth-vpn-pending.path || systemctl start mpc-auth-vpn-pending.path
+
+systemctl enable mpc-auth-ssh-access-pending.path
+systemctl restart mpc-auth-ssh-access-pending.path || systemctl start mpc-auth-ssh-access-pending.path
+systemctl enable mpc-auth-ssh-access-refresh.timer
+systemctl restart mpc-auth-ssh-access-refresh.timer || systemctl start mpc-auth-ssh-access-refresh.timer || true
+if [[ -x /usr/local/libexec/mpc-auth/mpc-auth-sshd-hardening.sh ]]; then
+	/usr/local/libexec/mpc-auth/mpc-auth-sshd-hardening.sh || echo "WARNING: SSH hardening drop-in was not applied." >&2
+fi
+if [[ -x /usr/local/libexec/mpc-auth/mpc-auth-ssh-access-apply.sh ]]; then
+	/usr/local/libexec/mpc-auth/mpc-auth-ssh-access-apply.sh --refresh || true
+fi
 
 systemctl enable mpc-auth-vpn-egress-pending.path
 systemctl restart mpc-auth-vpn-egress-pending.path || systemctl start mpc-auth-vpn-egress-pending.path

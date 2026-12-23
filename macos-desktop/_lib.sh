@@ -75,6 +75,11 @@ macos_desktop_bitcoin_core_pending_file() {
 	printf '%s' "${MPC_AUTH_BITCOIN_CORE_PENDING_FILE:-/var/lib/mpc-auth-docker/pending-bitcoin-core.json}"
 }
 
+macos_desktop_ssh_access_pending_file() {
+	macos_desktop_load_env
+	printf '%s' "${MPC_AUTH_SSH_ACCESS_PENDING_FILE:-/var/lib/mpc-auth-docker/pending-ssh-access.json}"
+}
+
 macos_desktop_apply_pending() {
 	local libexec apply env_file
 	libexec="$(macos_desktop_libexec)"
@@ -95,6 +100,19 @@ macos_desktop_apply_pending_vpn() {
 	local libexec apply env_file
 	libexec="$(macos_desktop_libexec)"
 	apply="${libexec}/mpc-auth-apply-pending-vpn.sh"
+	env_file="$(macos_desktop_env_file)"
+	if [[ ! -x "$apply" ]]; then
+		echo "error: missing ${apply} — run install-macos-desktop-host-automation.sh" >&2
+		return 1
+	fi
+	export MPC_AUTH_MACOS_ENV_FILE="$env_file"
+	macos_desktop_sudo env MPC_AUTH_MACOS_ENV_FILE="$env_file" "$apply"
+}
+
+macos_desktop_apply_pending_ssh_access() {
+	local libexec apply env_file
+	libexec="$(macos_desktop_libexec)"
+	apply="${libexec}/mpc-auth-apply-pending-ssh-access.sh"
 	env_file="$(macos_desktop_env_file)"
 	if [[ ! -x "$apply" ]]; then
 		echo "error: missing ${apply} — run install-macos-desktop-host-automation.sh" >&2

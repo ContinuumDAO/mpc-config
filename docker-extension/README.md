@@ -147,7 +147,7 @@ CONTINUUM_INSTALL_PROGRESS=json sudo ./scripts/install-node-linux-docker-desktop
 | Action | Mechanism |
 |--------|-----------|
 | Restart node service / image update | mpc-auth writes `/var/lib/mpc-auth-docker/pending-update.json` → WSL watcher → `mpc-auth-docker-update.sh` → `docker compose` in `~/mpc-config` |
-| WireGuard admin VPN | mpc-auth writes `/var/lib/mpc-auth-docker/pending-vpn.json` → same WSL watcher → `wg-quick` + socat on `10.8.0.1:8080` (split-tunnel recommended; full-tunnel NAT is limited on WSL2). Optional Shadowsocks obfuscation: background `ssserver` — panel toggle hidden until mpc-auth sets `obfuscationAvailable: true` |
+| WireGuard admin VPN | mpc-auth writes `/var/lib/mpc-auth-docker/pending-vpn.json` → same WSL watcher → `wg-quick` full tunnel. Full-tunnel NAT is limited on WSL2. Node attach stays on the SSH tunnel. Optional Shadowsocks obfuscation: background `ssserver` — panel toggle hidden until mpc-auth sets `obfuscationAvailable: true` |
 | Full host reboot | Not supported on Windows local nodes (Maintenance **Reboot** hidden in the node app) |
 
 After extension install, the UI registers Windows Scheduled Tasks (`ContinuumNodeMpcAuthWatcher` at logon and `ContinuumNodeMpcAuthWatcherPoll` every 5 minutes) that run `~/mpc-config/wsl-desktop/start-watcher.sh` in your WSL distro. The WSL installer also writes a `[boot] command` in `/etc/wsl.conf`. Check status in WSL:
@@ -159,14 +159,14 @@ tail -f ~/mpc-config/wsl-desktop/watcher.log
 
 Manual start/stop: `start-watcher.sh` / `stop-watcher.sh`. Re-install watcher (including VPN libexec): `bash ~/mpc-config/wsl-desktop/install-wsl-desktop-host-automation.sh --repo-dir ~/mpc-config`.
 
-**VPN on Windows:** allow **UDP 51820** through Windows Firewall for inbound WireGuard. Remote clients connecting to your home/office PC must reach the WSL WireGuard listener (WSL2 NAT/port forwarding may be required; split-tunnel admin access is the supported profile).
+**VPN on Windows:** allow **UDP 51820** through Windows Firewall for inbound WireGuard. Remote clients connecting to your home/office PC must reach the WSL WireGuard listener (WSL2 NAT/port forwarding may be required). Full-tunnel NAT is limited on WSL2. Admin VPN is full tunnel only.
 
 **macOS (Docker Desktop):** no systemd. Host restart automation is a **pending-update file watcher** under `~/mpc-config/macos-desktop/` plus a **launchd LaunchAgent** (`com.continuumdao.mpc-auth-watcher`):
 
 | Action | Mechanism |
 |--------|-----------|
 | Restart node service / image update | `pending-update.json` → macOS watcher → `mpc-auth-docker-update.sh` |
-| WireGuard admin VPN | `pending-vpn.json` → same watcher → `wg-quick` + socat on `10.8.0.1:8080`. Optional Shadowsocks: background `ssserver` (requires `brew install shadowsocks-rust` or install script helper) |
+| WireGuard admin VPN | `pending-vpn.json` → same watcher → `wg-quick` full tunnel. Node attach stays on the SSH tunnel. Optional Shadowsocks: background `ssserver` (requires `brew install shadowsocks-rust` or install script helper) |
 | Full host reboot | Not supported on macOS local nodes (Maintenance **Reboot** hidden in the node app) |
 
 Check status:
@@ -184,7 +184,7 @@ Re-install: `bash ~/mpc-config/macos-desktop/install-macos-desktop-host-automati
 | Action | Mechanism |
 |--------|-----------|
 | Restart node service / image update | `pending-update.json` → `mpc-auth-docker-pending-update.path` |
-| WireGuard admin VPN | `pending-vpn.json` → `mpc-auth-vpn-pending.path` → `wg-quick@wg0` + socat on `10.8.0.1:8080` (requires `wireguard` + `socat` apt packages). **Shadowsocks obfuscation fully supported** (same systemd path as VPS; optional `shadowsocks-rust` via install helper) |
+| WireGuard admin VPN | `pending-vpn.json` → `mpc-auth-vpn-pending.path` → `wg-quick@wg0` full tunnel (requires `wireguard` apt packages). Node attach stays on the SSH tunnel. **Shadowsocks obfuscation fully supported** (same systemd path as VPS; optional `shadowsocks-rust` via install helper) |
 
 **Manual fallback (both profiles):**
 

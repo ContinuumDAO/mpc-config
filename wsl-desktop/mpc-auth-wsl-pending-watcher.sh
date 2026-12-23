@@ -13,6 +13,7 @@ pending="$(wsl_desktop_pending_file)"
 vpn_pending="$(wsl_desktop_vpn_pending_file)"
 ngrok_pending="$(wsl_desktop_telegram_ngrok_pending_file)"
 bitcoin_pending="$(wsl_desktop_bitcoin_core_pending_file)"
+ssh_pending="$(wsl_desktop_ssh_access_pending_file)"
 pending_dir="$(dirname "$pending")"
 logfile="$(wsl_desktop_logfile)"
 
@@ -70,11 +71,24 @@ apply_bitcoin_core_once() {
 	fi
 }
 
+apply_ssh_access_once() {
+	if [[ ! -f "$ssh_pending" ]]; then
+		return 0
+	fi
+	log "pending SSH allowlist change detected — applying via mpc-auth-apply-pending-ssh-access.sh"
+	if wsl_desktop_apply_pending_ssh_access; then
+		log "SSH allowlist apply finished OK"
+	else
+		log "SSH allowlist apply failed (see above)"
+	fi
+}
+
 apply_all() {
 	apply_once
 	apply_vpn_once
 	apply_telegram_ngrok_once
 	apply_bitcoin_core_once
+	apply_ssh_access_once
 }
 
 log "Continuum mpc-auth WSL pending watcher started (poll=${POLL_SECS}s, update=${pending}, vpn=${vpn_pending}, telegram-ngrok=${ngrok_pending}, bitcoin-core=${bitcoin_pending})"

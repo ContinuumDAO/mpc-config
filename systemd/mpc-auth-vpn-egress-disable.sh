@@ -20,6 +20,11 @@ _lib mpc-auth-vpn-wg-obfuscator-egress-hooks.sh
 _lib mpc-auth-vpn-udp2raw-egress-hooks.sh
 
 STATE_FILE="${MPC_AUTH_VPN_EGRESS_STATE_FILE:-/var/lib/mpc-auth-docker/vpn-egress-state.json}"
+LISTEN_PORT="${MPC_AUTH_WIREGUARD_EGRESS_LISTEN_PORT:-51830}"
+VPN_CIDR="${MPC_AUTH_WIREGUARD_EGRESS_VPN_CIDR:-10.9.0.0/24}"
+SS_PORT="${MPC_AUTH_SHADOWSOCKS_EGRESS_LISTEN_PORT:-8390}"
+WO_PORT="${MPC_AUTH_WG_OBFUSCATOR_EGRESS_LISTEN_PORT:-51832}"
+U2_PORT="${MPC_AUTH_UDP2RAW_EGRESS_LISTEN_PORT:-8443}"
 
 if declare -F mpc_auth_vpn_stop_obfuscation_egress_systemd >/dev/null 2>&1; then
 	mpc_auth_vpn_stop_obfuscation_egress_systemd
@@ -34,6 +39,21 @@ fi
 
 if command -v tc >/dev/null 2>&1; then
 	tc qdisc del dev wg-egress root 2>/dev/null || true
+fi
+
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+	ufw delete allow "${LISTEN_PORT}/udp" 2>/dev/null || true
+	ufw delete allow "${SS_PORT}/tcp" 2>/dev/null || true
+	ufw delete allow "${SS_PORT}/udp" 2>/dev/null || true
+	ufw delete allow "${WO_PORT}/udp" 2>/dev/null || true
+	ufw delete allow "${U2_PORT}/tcp" 2>/dev/null || true
+	ufw --force delete allow in on wg-egress >/dev/null 2>&1 || true
+	ufw delete allow from "${VPN_CIDR}" to any port 53 proto udp 2>/dev/null || true
+	ufw delete allow from "${VPN_CIDR}" to any port 53 proto tcp 2>/dev/null || true
+	default_if="$(ip -4 route show default 2>/dev/null | awk '{print $5; exit}')"
+	default_if="${default_if:-eth0}"
+	ufw delete route allow in on wg-egress out on "${default_if}" 2>/dev/null || true
+	ufw delete route allow in on "${default_if}" out on wg-egress 2>/dev/null || true
 fi
 
 mkdir -p "$(dirname "$STATE_FILE")"

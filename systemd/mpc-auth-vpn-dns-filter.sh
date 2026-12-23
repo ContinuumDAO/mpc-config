@@ -69,6 +69,49 @@ redirect_iface() {
 	done
 }
 
+vpn_cidr_from_iface() {
+	local iface="$1"
+	ip -4 -o addr show dev "$iface" 2>/dev/null | awk '{print $4}' | head -n1
+}
+
+sync_dns_host_access() {
+	local mode="$1"
+	local iface cidr
+	for iface in wg0 wg-egress; do
+		ip link show dev "$iface" >/dev/null 2>&1 || continue
+		cidr="$(vpn_cidr_from_iface "$iface")"
+		[[ -n "$cidr" ]] || continue
+		# Use the interface network when python is available; otherwise /24 guess from the gateway.
+		if command -v python3 >/dev/null 2>&1; then
+			cidr="$(python3 - "$cidr" <<'PY'
+import ipaddress, sys
+print(ipaddress.ip_interface(sys.argv[1]).network)
+PY
+)"
+		fi
+		if command -v iptables >/dev/null 2>&1; then
+			if [[ "$mode" == add ]]; then
+				iptables -C INPUT -i "$iface" -p udp -s "$cidr" --dport 53 -j ACCEPT 2>/dev/null \
+					|| iptables -I INPUT -i "$iface" -p udp -s "$cidr" --dport 53 -j ACCEPT
+				iptables -C INPUT -i "$iface" -p tcp -s "$cidr" --dport 53 -j ACCEPT 2>/dev/null \
+					|| iptables -I INPUT -i "$iface" -p tcp -s "$cidr" --dport 53 -j ACCEPT
+			else
+				while iptables -D INPUT -i "$iface" -p udp -s "$cidr" --dport 53 -j ACCEPT 2>/dev/null; do :; done || true
+				while iptables -D INPUT -i "$iface" -p tcp -s "$cidr" --dport 53 -j ACCEPT 2>/dev/null; do :; done || true
+			fi
+		fi
+		if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+			if [[ "$mode" == add ]]; then
+				ufw allow from "$cidr" to any port 53 proto udp comment 'Continuum VPN DNS' || true
+				ufw allow from "$cidr" to any port 53 proto tcp comment 'Continuum VPN DNS' || true
+			else
+				ufw delete allow from "$cidr" to any port 53 proto udp 2>/dev/null || true
+				ufw delete allow from "$cidr" to any port 53 proto tcp 2>/dev/null || true
+			fi
+		fi
+	done
+}
+
 stop_resolvers() {
 	if command -v systemctl >/dev/null 2>&1; then
 		systemctl disable --now mpc-auth-blocky.service >/dev/null 2>&1 || true
@@ -76,6 +119,7 @@ stop_resolvers() {
 	fi
 	redirect_iface wg0 del
 	redirect_iface wg-egress del
+	sync_dns_host_access del
 }
 
 write_blocky_config() {
@@ -216,6 +260,7 @@ apply_filter() {
 			redirect_iface "$iface" del
 		fi
 	done
+	sync_dns_host_access add
 	echo "mpc-auth-vpn-dns-filter: engine=${engine} addrs=${LISTEN_ADDRS[*]}"
 }
 

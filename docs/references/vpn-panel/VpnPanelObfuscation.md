@@ -10,7 +10,7 @@ export type VpnObfuscation = 'none' | 'shadowsocks';
 export interface VpnStatus {
   available: boolean;
   active: boolean;
-  profile: 'split' | 'full' | '';
+  profile: 'full' | '';
   obfuscation?: VpnObfuscation;
   obfuscationAvailable?: boolean;
   shadowsocksListenPort?: number;
@@ -52,7 +52,7 @@ Include `obfuscation` when enabling:
 ```typescript
 async function setVpnEnabled(
   enabled: boolean,
-  profile: 'split' | 'full',
+  profile: 'full',
   obfuscation: VpnObfuscation,
 ) {
   await signedPost('/vpn/setEnabled', {
@@ -78,7 +78,7 @@ interface VpnClientBundle {
   configText?: string; // legacy when obfuscation none
 }
 
-async function downloadVpnConfig(profile: 'split' | 'full') {
+async function downloadVpnConfig(profile: 'full' = 'full') {
   const { data } = await signedPost<VpnClientBundle>('/vpn/clientConfig', { profile });
 
   if (data.shadowsocksLocalConfigText) {

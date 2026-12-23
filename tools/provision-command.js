@@ -52,7 +52,6 @@ function shellQuote(s) {
  * @property {string} vpsIp - Public IPv4 of the VPS (--ip)
  * @property {'on-vps'|'via-ssh'} [delivery='on-vps'] - Command A (on VPS) or B (pipe via SSH)
  * @property {boolean} [installSystemd=true]
- * @property {boolean} [noLoopback=false]
  * @property {boolean} [noFirewall=false]
  * @property {string} [httpPort]
  * @property {string} [relayHost]
@@ -94,9 +93,6 @@ function buildProvisionCommand(opts) {
   // (avoids failures with older cached copies of the install script on raw.githubusercontent.com).
   if (o.installSystemd === false) {
     args.push('--no-systemd');
-  }
-  if (o.noLoopback) {
-    args.push('--no-loopback');
   }
   if (o.noFirewall) {
     args.push('--no-firewall');

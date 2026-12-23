@@ -68,20 +68,20 @@ Webhook signing secrets are **never** stored in webhook job documents. Each webh
 
 - **`WEBHOOK_SECRET_<WEBHOOK_NAME>`** — e.g. `WEBHOOK_SECRET_GITHUB_EVENTS` for webhook name `github_events`
 - **`TELEGRAM_BOT_TOKEN`** — required for Telegram **replies** and **`send_telegram_message`** (separate from the webhook secret)
-- **`TELEGRAM_OPERATOR_CHAT_ID`** — numeric private chat id for proactive **`send_telegram_message`**. Auto-stored on first private inbound after the user `/start`s the bot; can also be set manually.
+- **`TELEGRAM_OPERATOR_CHAT_ID`** — numeric private chat id for proactive **`send_telegram_message`**. Auto-stored on first private inbound after the user `/start`s the bot; can also be set manually. This value is **outbound notify only**. It is **not** an inbound allow-list.
 
 Set values in **AI Agent → Variables** or **`POST /addEnvironmentVariable`**. When you **add** a webhook (custom or from catalog), mpc-auth creates the variable name and stores an auto-generated placeholder secret; replace it with the real provider secret before **activating** the webhook.
 
 ### Inbound URL (webhooks only)
 
-mpc-auth exposes inbound webhooks on a **dedicated HTTP listener**, separate from management (**8080** / **8081**) and from **Browser HTTPS** (**8443**, self-signed cert for continuumdao-node-app).
+mpc-auth exposes inbound webhooks on a **dedicated HTTP listener**, separate from management (**8080**) and from the node-hosted dashboard (**3333**).
 
 | Listener | Default bind | Purpose |
 |----------|--------------|---------|
 | **Hook inbound** | **`127.0.0.1:18090`** | `POST /hooks/inbound/{webhookId}` only |
-| **Browser HTTPS** | **`:8443`** (all interfaces when enabled) | Dashboard read JWT (`GET`); **not** webhook ingress |
-| **Browser loopback read** | **`127.0.0.1:8445`** | SSH-tunnel attach in the app |
-| **Management API** | Usually **8080** / **8081** | Operator API; webhook CRUD, not provider POST target |
+| **Dashboard** | **`127.0.0.1:3333`** | Node-hosted continuumdao-node-app; SSH-tunnel attach |
+| **Management API** | **`127.0.0.1:8080`** | Operator API; webhook CRUD, not provider POST target |
+| **Discovery** | **18080** (public) | Peer/discovery HTTP; **not** webhook ingress |
 
 **There is no built-in public webhook URL** on a stock node. The Webhooks tab shows the real target:
 
@@ -89,19 +89,19 @@ mpc-auth exposes inbound webhooks on a **dedicated HTTP listener**, separate fro
 http://127.0.0.1:18090/hooks/inbound/{webhookId}
 ```
 
-That address is correct **on the server** (or via an SSH `-L` forward for **your** testing). GitHub, Stripe, and Telegram **cannot** call it from the internet unless **you** add exposure (below). They also **cannot** use **`https://<node>:8443/hooks/inbound/...`** by default — that port serves the **browser API** with a **self-signed** certificate, and webhook routes are **not** registered there.
+That address is correct **on the server** (or via an SSH `-L` forward for **your** testing). GitHub, Stripe, and Telegram **cannot** call it from the internet unless **you** add exposure (below). Webhook routes are **not** registered on the dashboard (**3333**), management (**8080**), or discovery (**18080**).
 
-#### What is not automatic (Browser HTTPS / self-signed cert)
+#### What is not automatic
 
-- **Browser HTTPS** (`configs.yaml` → `BrowserHTTPS`) uses the node’s **self-signed** `browser.crt` so **you** can trust it in the browser after importing the cert (continuumdao-node-app → **Fetch Self-Signed Web Cert**). That path is for **operator attach + JWT**, not for provider webhooks.
-- Providers that require **publicly trusted HTTPS** (GitHub, Stripe, Telegram `setWebhook`, etc.) will **reject** `https://your-node:8443/...` with a self-signed cert unless you terminate TLS elsewhere with a **CA-backed** certificate (Let’s Encrypt, commercial CA, or a tunnel provider’s hostname).
+- Remote operator attach is an **SSH tunnel** to the node-hosted app **`127.0.0.1:3333`**, management **`127.0.0.1:8080`**, and discovery **18080**. That path is for **operating** the node, not for provider webhooks.
+- Providers that require **publicly trusted HTTPS** (GitHub, Stripe, Telegram `setWebhook`, etc.) need a **CA-backed** certificate (Let’s Encrypt, commercial CA, or a tunnel provider’s hostname) in front of **18090**.
 - mpc-auth does **not** ship nginx, Let’s Encrypt, or a second TLS vhost for **18090**. **`your-proxy`** in examples means **whatever URL you configure** to reach `http://127.0.0.1:18090` — not the attach URL from the app.
 
 #### How to expose webhooks (choose one)
 
 | Approach | When to use | What you put in GitHub / Stripe / Telegram as **`your-proxy`** |
 |----------|-------------|----------------------------------------------------------------|
-| **A. Relay / forwarder** (recommended if the node has no public TLS) | Same pattern as **Gmail** / **Proton** in this guide | The relay’s **HTTPS** URL (e.g. `https://hooks.mycompany.com/...`). The relay `POST`s to the node with `Authorization: Bearer <WEBHOOK_SECRET_*>` to `http://<node-private-ip>:18090/hooks/inbound/<id>` over VPN, LAN, or SSH from the relay host. |
+| **A. Relay / forwarder** (recommended if the node has no public TLS) | Same pattern as **Gmail** / **Proton** in this guide | The relay’s **HTTPS** URL (e.g. `https://hooks.mycompany.com/...`). The relay `POST`s to the node with `Authorization: Bearer <WEBHOOK_SECRET_*>` to `http://127.0.0.1:18090/hooks/inbound/<id>` from a process that can reach the node hook listener (LAN or SSH from the relay host). Admin VPN is a network path only and cannot reach the node API. |
 | **B. Tunnel on the node** | Dev / small deployments | Tunnel URL, e.g. `https://abc123.ngrok-free.app` → `http://127.0.0.1:18090` (ngrok, Cloudflare Tunnel, Tailscale Funnel). |
 | **C. Reverse proxy + CA cert on the node** | Production on a VPS | `https://node.example.com/hooks/inbound/<id>` where **nginx/Caddy** on **443** (Let’s Encrypt) proxies to **`127.0.0.1:18090`**. You install and renew certs; mpc-auth stays on loopback **18090**. |
 | **D. Local / same-host only** | Testing, cron, scripts on the node | `http://127.0.0.1:18090/hooks/inbound/<id>` — use **`POST /runWebhook`** in the UI or `curl` on the server. |
@@ -123,10 +123,8 @@ location /hooks/inbound/ {
 
 | Attach mode | What you enter in the app | Relation to webhooks |
 |-------------|---------------------------|----------------------|
-| **Browser HTTPS** + JWT | Public host → app uses **`https://<host>:8443`** (self-signed) | Use for continuumdao-node-app only. For providers, use **A/B/C** — not `:8443` unless you manually proxy `/hooks/inbound/` → **18090** with a **CA-trusted** cert in front. |
-| **SSH tunnel** + JWT | **`http://127.0.0.1:8445`** locally + **Public node IP/hostname** for `ssh` | Tunnel carries **browser** traffic to **8445**. Providers still need **A/B/C**; optional **E** for local `curl`. See [SSH tunnel attach](#ssh-tunnel-attach-127001) below. |
-| **Plain HTTP** on the node | **`http://127.0.0.1:8080`** | **D**: `curl` / **runWebhook** to **`http://127.0.0.1:18090`**. Internet providers need **A/B/C**. |
-| **Plain HTTP** + SSH to management | **`http://127.0.0.1:8080`** on laptop + public SSH host | Same as SSH row. |
+| **SSH tunnel** to node-hosted app | **`http://127.0.0.1:3333`** locally + **Public node IP/hostname** for `ssh` | Tunnel carries **browser** traffic to the loopback dashboard. Also forward **8080** (management) and **18080** (discovery). Providers still need **A/B/C**; optional **E** for local `curl`. See [SSH tunnel attach](#ssh-tunnel-attach-127001) below. |
+| **Plain HTTP** on the node | **`http://127.0.0.1:3333`** (dashboard) / **`http://127.0.0.1:8080`** (management) | **D**: `curl` / **runWebhook** to **`http://127.0.0.1:18090`**. Internet providers need **A/B/C**. |
 
 #### Placeholder in examples
 
@@ -136,19 +134,27 @@ When docs say:
 POST https://your-proxy/hooks/inbound/{webhookId}
 ```
 
-**`your-proxy`** is the **origin you chose in the exposure table** (relay hostname, tunnel URL, or Let’s Encrypt vhost) — **not** the Browser HTTPS attach host, and **not** `127.0.0.1` on your laptop unless you are only testing locally.
+**`your-proxy`** is the **origin you chose in the exposure table** (relay hostname, tunnel URL, or Let’s Encrypt vhost) — **not** the SSH-tunnel attach host, and **not** `127.0.0.1` on your laptop unless you are only testing locally.
 
 #### SSH tunnel attach (`127.0.0.1`)
 
-When you choose **SSH tunnel** in the node app, your browser uses **`http://127.0.0.1:<local-port>`** (default **8445** on your PC, forwarded to the node’s **BrowserLoopbackReadHTTP** port). That is **plain HTTP** protected by **SSH**, not by the node’s self-signed **Browser HTTPS** cert on **8443**.
+Remote operators attach with an **SSH tunnel** to the node-hosted app **`http://127.0.0.1:3333`**, management **`http://127.0.0.1:8080`**, and discovery **18080**. Dashboard **3333** is loopback-only. That is **plain HTTP** protected by **SSH**.
+
+```bash
+ssh -N \
+  -L 127.0.0.1:3333:127.0.0.1:3333 \
+  -L 127.0.0.1:8080:127.0.0.1:8080 \
+  -L 127.0.0.1:18080:127.0.0.1:18080 \
+  user@YOUR_NODE_PUBLIC_IP
+```
 
 | Action | Works over SSH tunnel attach? | HTTPS required? |
 |--------|------------------------------|-----------------|
-| **Add / edit / enable webhooks** in the UI (`POST /addWebhook`, etc.) | **Yes** — management POSTs go through the tunnel to the same API as Browser HTTPS; you sign with Ed25519 / NodeMgtKey (no JWT on those POSTs). | **No** for the app — `http://127.0.0.1:8445` is enough. |
-| **List webhooks**, agent chat, cron reads | **Yes** — needs your **read JWT** (same as Browser HTTPS attach). | **No** in the browser — still `http://127.0.0.1:…`. |
+| **Add / edit / enable webhooks** in the UI (`POST /addWebhook`, etc.) | **Yes** — management POSTs go through the tunnel to **8080**; you sign with Ed25519 / NodeMgtKey. | **No** for the app — `http://127.0.0.1:3333` is enough. |
+| **List webhooks**, agent chat, cron reads | **Yes** — same SSH-tunnel attach to the loopback dashboard / management API. | **No** in the browser — still `http://127.0.0.1:…`. |
 | **Set Variables** (`TELEGRAM_BOT_TOKEN`, `WEBHOOK_SECRET_*`) | **Yes** | **No** |
 | **`POST /runWebhook`** (test) | **Yes** | **No** |
-| **Telegram (or GitHub/Stripe) calling your node** | **Not via the attach URL alone** — Telegram’s servers are not on your laptop and cannot use `127.0.0.1:8445` or the SSH tunnel. | **Yes** for Telegram — you still need [exposure on the node](#how-to-expose-webhooks-choose-one) (**tunnel**, **relay**, or **nginx + CA cert** → `127.0.0.1:18090`). Then `setWebhook` uses that **public HTTPS** URL, not `http://127.0.0.1:8445`. |
+| **Telegram (or GitHub/Stripe) calling your node** | **Not via the attach URL alone** — Telegram’s servers are not on your laptop and cannot use `127.0.0.1:3333` or the SSH tunnel. | **Yes** for Telegram — you still need [exposure on the node](#how-to-expose-webhooks-choose-one) (**tunnel**, **relay**, or **nginx + CA cert** → `127.0.0.1:18090`). Then `setWebhook` uses that **public HTTPS** URL, not `http://127.0.0.1:3333`. |
 | **Telegram bot replies** (`sendMessage`) | Works once inbound events arrive and **`TELEGRAM_BOT_TOKEN`** is set — outbound from the **node** to `api.telegram.org`, not through your browser. | N/A (outbound HTTPS to Telegram). |
 
 **Practical split:** use SSH tunnel for **operating** the node (webhooks tab, variables, agent). Use a **separate** public HTTPS path to **18090** on the **server** for **Telegram / GitHub / Stripe** to deliver events. Optional: add `-L 127.0.0.1:18090:127.0.0.1:18090` to your `ssh` command only to **`curl` test** the hook URL on your PC — that still does **not** give Telegram a URL it can call unless you also run something like ngrok on that local port.
@@ -176,7 +182,7 @@ Authenticate inbound calls with one of:
 
 | Action | Method |
 |--------|--------|
-| List active + catalog | `GET /listWebhooks` (JWT on Browser HTTPS when applicable) |
+| List active + catalog | `GET /listWebhooks` (SSH-tunnel / loopback management attach) |
 | Detail + inbound URL | `GET /getWebhookById?id=` |
 | Create custom | `POST /addWebhook` (management signature) |
 | Add from catalog | `POST /addWebhookFromCatalog` |
@@ -330,8 +336,8 @@ All types run your **prompt** plus a formatted event body. Max payload **256 KiB
 2. **Add from repository** template **`telegram_updates`**, then enable when Variables are set.
 3. In **Variables**:
    - **`TELEGRAM_BOT_TOKEN`** — bot token (sensitive; not shown to the agent in prompts)
-   - **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** — choose a random string; used as Telegram `secret_token`
-   - **`TELEGRAM_OPERATOR_CHAT_ID`** — optional until the first private `/start`; required for **`send_telegram_message`** (proactive notify). Auto-stored on first inbound.
+   - **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** — choose a random string; used as Telegram `secret_token`. Rotate this secret (and re-run `setWebhook`) before exposing **18090** through ngrok.
+   - **`TELEGRAM_OPERATOR_CHAT_ID`** — optional until the first private `/start`; required for **`send_telegram_message`** (proactive notify). Auto-stored on first inbound. **Outbound notify only** — not an inbound allow-list.
 4. Register webhook with Telegram (public HTTPS required):
 
    ```bash
@@ -344,11 +350,11 @@ All types run your **prompt** plus a formatted event body. Max payload **256 KiB
 6. After the operator `/start`s once, the agent can push later with MCP **`send_telegram_message`** (cron, web chat, or “notify me when X”) using **`TELEGRAM_OPERATOR_CHAT_ID`**. Telegram still blocks DMs if the user never started the bot.
 7. To reset context, delete that conversation in the agent UI or clear the thread; the webhook keeps the same `conversationId` until you recreate the webhook.
 
-**Note:** Inbound listener must be reachable from Telegram’s servers (not loopback-only without a tunnel/proxy).
+**Note:** Inbound listener must be reachable from Telegram’s servers (not loopback-only without a tunnel/proxy). Inbound Telegram handling accepts **any chat that can reach the bot webhook**. **`TELEGRAM_OPERATOR_CHAT_ID`** is outbound notify only, not an inbound allow-list. Keep **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** secret and rotate it when you expose **18090**.
 
 #### Interactive charts (Telegram Mini App)
 
-After **`prepare_chart*`** tools run in a Telegram hook turn, mpc-auth stores the chart envelope and sends an **Open chart** button (`web_app`). After a later analysis run, the bot re-sends **Open chart** and any other current Mini App buttons so they appear with the latest reply. The Mini App loads from the **same public hook host** as webhooks (not Browser HTTPS **:8443**):
+After **`prepare_chart*`** tools run in a Telegram hook turn, mpc-auth stores the chart envelope and sends an **Open chart** button (`web_app`). After a later analysis run, the bot re-sends **Open chart** and any other current Mini App buttons so they appear with the latest reply. The Mini App loads from the **same public hook host** as webhooks (not the SSH-tunnel dashboard **:3333**):
 
 | Route | Purpose |
 |-------|---------|
@@ -605,9 +611,9 @@ Use Plan mode when the manifest is large or iterative; use manual post for fixed
 | Symptom | Check |
 |---------|--------|
 | Webhooks return 401 | Webhook **enabled**; secret in Variables matches provider; correct **webhook id** in URL |
-| Provider cannot reach URL | Node only listens on **`127.0.0.1:18090`** by default. Add a [relay, tunnel, or nginx+LE](#how-to-expose-webhooks-choose-one) — not the Browser HTTPS **:8443** URL. |
-| GitHub/Stripe SSL error | Self-signed **browser.crt** on **8443** is for the app, not provider webhooks. Use **CA-trusted HTTPS** on a relay or **443** proxy → **18090**. |
-| Used `https://node:8443/...` in GitHub | Webhooks are **not** on the Browser HTTPS server unless you configured a manual reverse proxy to **18090**. |
+| Provider cannot reach URL | Node only listens on **`127.0.0.1:18090`** by default. Add a [relay, tunnel, or nginx+LE](#how-to-expose-webhooks-choose-one) — not the SSH-tunnel dashboard **:3333** URL. |
+| GitHub/Stripe SSL error | Use **CA-trusted HTTPS** on a relay or **443** proxy → **18090**. |
+| Used `https://node:3333/...` or management **:8080** in GitHub | Webhooks are **not** on the dashboard or management API unless you configured a reverse proxy to **18090**. |
 | Used laptop `127.0.0.1` in GitHub | SSH `-L` is for **your** testing only; use relay/tunnel/LE URL as **`your-proxy`**. |
 | `@agent` does nothing | `EnableAgentHooks`; `message_hook.json` **`enabled`**; message actually contains `@agent` |
 | Plan execute fails | Thread is **plan** purpose; manifest fence valid; preferred KeyGen set and node in **KeyList** |

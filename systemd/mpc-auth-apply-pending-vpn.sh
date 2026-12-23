@@ -46,15 +46,15 @@ path = os.environ["MPC_APPLY_PENDING_VPN_JSON"]
 with open(path) as f:
     d = json.load(f)
 action = (d.get("action") or "").strip().lower()
-profile = (d.get("profile") or "split").strip().lower()
+profile = (d.get("profile") or "full").strip().lower()
 obfuscation = (d.get("obfuscation") or "none").strip().lower()
 dns_filter = (d.get("dnsFilter") or "none").strip().lower()
 dns_upstream = (d.get("dnsUpstream") or "1.1.1.1").strip()
 if action not in ("enable", "disable", "dnsfilter"):
     sys.stderr.write(f"mpc-auth-apply-pending-vpn: unexpected action {action!r}\n")
     sys.exit(2)
-if profile not in ("split", "full"):
-    profile = "split"
+# Empty or retired split becomes full. Split must not come back.
+profile = "full"
 if obfuscation not in ("none", "shadowsocks", "wg_obfuscator", "lwo", "udp2raw"):
     obfuscation = "none"
 if dns_filter not in ("none", "blocky", "dnsmasq"):

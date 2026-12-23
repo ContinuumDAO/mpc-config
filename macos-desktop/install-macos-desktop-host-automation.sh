@@ -115,6 +115,13 @@ if [[ -f "${SYSTEMD_ROOT}/mpc-auth-apply-pending-bitcoin-core.sh" ]]; then
 	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-apply-pending-bitcoin-core.sh" "${LIBEXEC}/mpc-auth-apply-pending-bitcoin-core.sh"
 fi
 
+if [[ -f "${SYSTEMD_ROOT}/mpc-auth-apply-pending-ssh-access.sh" ]]; then
+	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-apply-pending-ssh-access.sh" "${LIBEXEC}/mpc-auth-apply-pending-ssh-access.sh"
+	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-ssh-access-apply.sh" "${LIBEXEC}/mpc-auth-ssh-access-apply.sh"
+	sed_inplace 's|LIBEXEC="/usr/local/libexec/mpc-auth"|LIBEXEC="'"${LIBEXEC}"'"|' \
+		"${LIBEXEC}/mpc-auth-apply-pending-ssh-access.sh"
+fi
+
 if [[ -f "${SYSTEMD_ROOT}/mpc-auth-apply-pending-vpn.sh" ]]; then
 	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-apply-pending-vpn.sh" "${LIBEXEC}/mpc-auth-apply-pending-vpn.sh"
 	sed_inplace 's|LIBEXEC="/usr/local/libexec/mpc-auth"|LIBEXEC="'"${LIBEXEC}"'"|' \

@@ -34,8 +34,6 @@ GET_PIP_URL="${GET_PIP_URL:-https://bootstrap.pypa.io/get-pip.py}"
 
 DRY_RUN=false
 NO_START=false
-FORCE_BROWSER=false
-ENABLE_LOOPBACK=true
 PROVISION_ARGS=()
 
 usage() {
@@ -53,8 +51,6 @@ Provision options (at least one management key required):
   -i, --ip ADDRESS            This node's public IPv4 (for --ip and cert SANs)
   -p, --http-port PORT        nodeAddresses HTTP port (default 8081)
       --relay-host HOST       Relay placeholder (default 0.0.0.0)
-      --force-browser-certs   Pass --force-browser-https-certs to process_config.sh
-      --no-loopback           Disable browser loopback HTTP
 
 Install options:
       --repo-dir PATH         mpc-config root (default: parent of scripts/)
@@ -382,12 +378,8 @@ while [[ $# -gt 0 ]]; do
             PROVISION_ARGS+=("$1" "$2")
             shift 2
             ;;
-        --force-browser-certs)
-            FORCE_BROWSER=true
-            shift
-            ;;
-        --no-loopback)
-            ENABLE_LOOPBACK=false
+        --force-browser-certs|--no-loopback)
+            warn "$1 is ignored (Browser HTTPS / loopback HTTP setup was removed)"
             shift
             ;;
         --repo-dir)
@@ -451,12 +443,6 @@ preflight_repo
 PROVISION_SH=(bash "$REPO_DIR/scripts/provision-node.sh")
 PROVISION_SH+=("${PROVISION_ARGS[@]}")
 PROVISION_SH+=(--no-firewall)
-if [ "$ENABLE_LOOPBACK" = false ]; then
-    PROVISION_SH+=(--no-loopback)
-fi
-if [ "$FORCE_BROWSER" = true ]; then
-    PROVISION_SH+=(--force-browser-certs)
-fi
 
 log "Provisioning node (scripts/provision-node.sh --no-firewall, no systemd)"
 export CONTINUUM_INSTALL_SCRIPT_DIR="${REPO_DIR}/scripts"

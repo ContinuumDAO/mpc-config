@@ -6266,9 +6266,9 @@
                 ]
             }
         },
-        "/getWebTLSKey": {
+        "/ssh/access": {
             "get": {
-                "description": "MPC node management API — see in mpc-config repo docs/references/API_IMPLEMENTATION.md (GET /getWebTLSKey).",
+                "description": "SSH IP allowlist status, current SSH session source IPs, and recovery hint Full detail: mpc-config docs/references/API_IMPLEMENTATION.md (GET /ssh/access).",
                 "consumes": [
                     "application/json"
                 ],
@@ -6276,9 +6276,9 @@
                     "application/json"
                 ],
                 "tags": [
-                    "Browser HTTPS TLS cert (local filesystem)"
+                    "Management API"
                 ],
-                "summary": "GET getWebTLSKey",
+                "summary": "SSH IP allowlist status, current SSH session source IPs, and recovery hint",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -6287,6 +6287,40 @@
                         }
                     }
                 }
+            }
+        },
+        "/ssh/setAccess": {
+            "post": {
+                "description": "Enable or update the SSH IP allowlist (management-signed). Enabling requires at least two distinct IP addresses Full detail: mpc-config docs/references/API_IMPLEMENTATION.md (POST /ssh/setAccess).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Management API"
+                ],
+                "summary": "Enable or update the SSH IP allowlist (management-signed). Enabling requires at least two distinct IP addresses",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/node.APIResponse"
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object",
+                            "description": "Request JSON — see docs/API_IMPLEMENTATION.md"
+                        }
+                    }
+                ]
             }
         },
         "/checkDatabase": {
@@ -6645,6 +6679,39 @@
                         "required": true,
                         "schema": {
                             "$ref": "#/definitions/node.VpnSetDnsFilterPost"
+                        }
+                    }
+                ]
+            }
+        },
+        "/vpn/rotateKeys": {
+            "post": {
+                "description": "Rotate WireGuard and obfuscator VPN secrets (management-signed). Previous client configs are revoked Full detail: mpc-config docs/references/API_IMPLEMENTATION.md (POST /vpn/rotateKeys).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "WireGuard VPN"
+                ],
+                "summary": "Rotate WireGuard and obfuscator VPN secrets (management-signed). Previous client configs are revoked",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/node.APIResponse"
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "in": "body",
+                        "name": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/node.VpnRotateKeysPost"
                         }
                     }
                 ]
@@ -9969,7 +10036,7 @@
                     "required": [
                         "enabled"
                     ],
-                    "description": "POST /vpn/setEnabled. Canonical JSON to sign: {\"enabled\":true,\"profile\":\"split\",\"obfuscation\":\"none\",\"nonce\":N,\"clientSig\":\"\",\"nodeKey\":\"<128-hex>\"} with clientSig cleared before signing. Writes pending-vpn.json. The pending file also carries the current dnsFilter and dnsUpstream; changing the resolver is POST /vpn/setDnsFilter, not this route.",
+                    "description": "POST /vpn/setEnabled. Canonical JSON to sign: {\"enabled\":true,\"profile\":\"full\",\"obfuscation\":\"none\",\"nonce\":N,\"clientSig\":\"\",\"nodeKey\":\"<128-hex>\"} with clientSig cleared before signing. Writes pending-vpn.json. Admin VPN is full tunnel only; empty or retired split becomes full. The pending file also carries the current dnsFilter and dnsUpstream; changing the resolver is POST /vpn/setDnsFilter, not this route.",
                     "properties": {
                         "enabled": {
                             "type": "boolean",
@@ -9978,10 +10045,9 @@
                         "profile": {
                             "type": "string",
                             "enum": [
-                                "split",
                                 "full"
                             ],
-                            "description": "split = VPN subnet only; full = 0.0.0.0/0"
+                            "description": "full = 0.0.0.0/0. Empty or retired split becomes full."
                         },
                         "obfuscation": {
                             "type": "string",
@@ -10002,7 +10068,7 @@
                     "required": [
                         "engine"
                     ],
-                    "description": "POST /vpn/setDnsFilter. Canonical JSON to sign: {\"engine\":\"blocky\",\"nonce\":N,\"clientSig\":\"\",\"nodeKey\":\"<128-hex>\"} with clientSig cleared before signing. engine is none, blocky, or dnsmasq. Does not restart WireGuard. blocky and dnsmasq require the engine in availableDnsFilters and the same veCTM billing gate as VPN enable. Full-tunnel and egress client DNS becomes the WireGuard gateway; split-tunnel configs have no DNS line. Re-download the client config only when crossing none and an engine. Pending action is dnsFilter.",
+                    "description": "POST /vpn/setDnsFilter. Canonical JSON to sign: {\"engine\":\"blocky\",\"nonce\":N,\"clientSig\":\"\",\"nodeKey\":\"<128-hex>\"} with clientSig cleared before signing. engine is none, blocky, or dnsmasq. Does not restart WireGuard. blocky and dnsmasq require the engine in availableDnsFilters and the same veCTM billing gate as VPN enable. Full-tunnel and egress client DNS becomes the WireGuard gateway. Re-download the client config only when crossing none and an engine. Pending action is dnsFilter.",
                     "properties": {
                         "engine": {
                             "type": "string",
@@ -10017,6 +10083,18 @@
                 }
             ]
         },
+        "node.VpnRotateKeysPost": {
+            "type": "object",
+            "allOf": [
+                {
+                    "$ref": "#/definitions/node.NodeMgtKeySig"
+                },
+                {
+                    "type": "object",
+                    "description": "POST /vpn/rotateKeys. Canonical JSON to sign: {\"nonce\":N,\"clientSig\":\"\",\"nodeKey\":\"<128-hex>\"} with clientSig cleared before signing. Regenerates admin VPN secrets and matching egress files when present."
+                }
+            ]
+        },
         "node.VpnClientConfigPost": {
             "type": "object",
             "allOf": [
@@ -10025,12 +10103,11 @@
                 },
                 {
                     "type": "object",
-                    "description": "POST /vpn/clientConfig. Canonical JSON to sign: {\"profile\":\"full\",\"obfuscation\":\"none\",\"nonce\":N,\"clientSig\":\"\",\"nodeKey\":\"<128-hex>\"} with clientSig cleared before signing. Full profile DNS is the wg0 gateway when dnsFilter is blocky or dnsmasq, otherwise WireGuard.FullTunnelDns. Split profile has no DNS line.",
+                    "description": "POST /vpn/clientConfig. Canonical JSON to sign: {\"profile\":\"full\",\"obfuscation\":\"none\",\"nonce\":N,\"clientSig\":\"\",\"nodeKey\":\"<128-hex>\"} with clientSig cleared before signing. DNS is the wg0 gateway when dnsFilter is blocky or dnsmasq, otherwise WireGuard.FullTunnelDns. Empty or retired split becomes full.",
                     "properties": {
                         "profile": {
                             "type": "string",
                             "enum": [
-                                "split",
                                 "full"
                             ]
                         },

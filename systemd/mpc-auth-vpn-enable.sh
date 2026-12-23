@@ -35,13 +35,8 @@ VPN_CIDR="${MPC_AUTH_WIREGUARD_VPN_CIDR:-10.8.0.0/24}"
 MGMT_PORT="${MPC_AUTH_VPN_MGMT_PORT:-8080}"
 
 normalize_vpn_profile() {
-	local v="${1:-${MPC_AUTH_VPN_PROFILE:-split}}"
-	v="${v,,}"
-	v="${v// /}"
-	if [[ "$v" != "split" && "$v" != "full" ]]; then
-		v="split"
-	fi
-	printf '%s' "$v"
+	# Admin VPN is full tunnel only. Empty or retired split becomes full.
+	printf '%s' "full"
 }
 
 PROFILE="$(normalize_vpn_profile "${1:-}")"
@@ -105,7 +100,8 @@ mkdir -p "$WG_HOST_DIR"
 chmod 0700 "$WG_HOST_DIR"
 install -m 0600 "${WG_SRC_DIR}/wg0.conf" "${WG_HOST_DIR}/wg0.conf"
 
-mpc_auth_vpn_prepare_wg0_conf "${WG_HOST_DIR}/wg0.conf" "$PROFILE" "$LISTEN_PORT" "$VPN_CIDR" "$MGMT_PORT" "$OBFUSCATION" "$TRANSPORT_PORT"
+export MPC_AUTH_VPN_DNS_FILTER="${MPC_AUTH_VPN_DNS_FILTER:-}"
+mpc_auth_vpn_prepare_wg0_conf "${WG_HOST_DIR}/wg0.conf" "$PROFILE" "$LISTEN_PORT" "$VPN_CIDR" "$MGMT_PORT" "$OBFUSCATION" "$TRANSPORT_PORT" "${MPC_AUTH_VPN_DNS_FILTER:-none}"
 
 systemctl daemon-reload
 systemctl enable mpc-auth-wireguard-wg0.service
@@ -115,12 +111,9 @@ if [[ "$OBFUSCATION" != "none" ]]; then
 	mpc_auth_vpn_start_obfuscation_systemd "$OBFUSCATION"
 fi
 
-if command -v python3 >/dev/null 2>&1; then
-	systemctl enable mpc-auth-vpn-mgmt-proxy.service
-	systemctl restart mpc-auth-vpn-mgmt-proxy.service
-else
-	echo "mpc-auth-vpn-enable: python3 not installed — VPN clients cannot reach management API on 10.8.0.1:${MGMT_PORT}" >&2
-fi
+# Management proxy is retired. Node attach stays on the SSH tunnel.
+systemctl stop mpc-auth-vpn-mgmt-proxy.service 2>/dev/null || true
+systemctl disable mpc-auth-vpn-mgmt-proxy.service 2>/dev/null || true
 
 mkdir -p "$(dirname "$STATE_FILE")"
 export STATE_FILE PROFILE LISTEN_PORT OBFUSCATION TRANSPORT_PORT
@@ -144,7 +137,7 @@ if dns_filter not in ("none", "blocky", "dnsmasq"):
     dns_filter = "none"
 payload = {
     "active": True,
-    "profile": os.environ.get("PROFILE", "split"),
+    "profile": "full",
     "obfuscation": obfuscation,
     "listenPort": int(os.environ.get("LISTEN_PORT", "51820")),
     "directWireGuardBlocked": obfuscation in ("shadowsocks", "wg_obfuscator", "lwo", "udp2raw"),

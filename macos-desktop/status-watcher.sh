@@ -70,16 +70,7 @@ else
 	echo "  wg: wireguard-tools not installed (brew install wireguard-tools)"
 fi
 
-if [[ -f "$proxy_pidfile" ]]; then
-	proxy_pid="$(cat "$proxy_pidfile" 2>/dev/null || true)"
-	if [[ -n "$proxy_pid" ]] && kill -0 "$proxy_pid" 2>/dev/null; then
-		echo "  mgmt proxy: running (pid ${proxy_pid}, 10.8.0.1:${MPC_AUTH_VPN_MGMT_PORT:-8080})"
-	else
-		echo "  mgmt proxy: not running (stale pidfile)"
-	fi
-else
-	echo "  mgmt proxy: not running"
-fi
+echo "  node attach: SSH tunnel (VPN does not expose management)"
 
 if [[ -f "$vpn_pending" ]]; then
 	echo "  note: pending VPN change waiting (${vpn_pending})"

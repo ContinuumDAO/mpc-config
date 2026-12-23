@@ -39,13 +39,7 @@ SS_PIDFILE="${MPC_AUTH_SHADOWSOCKS_PIDFILE:-${HERE}/../shadowsocks-server.pid}"
 SS_LOG="${MPC_AUTH_SHADOWSOCKS_LOG:-${HERE}/../shadowsocks-server.log}"
 
 normalize_vpn_profile() {
-	local v="${1:-${MPC_AUTH_VPN_PROFILE:-split}}"
-	v="${v,,}"
-	v="${v// /}"
-	if [[ "$v" != "split" && "$v" != "full" ]]; then
-		v="split"
-	fi
-	printf '%s' "$v"
+	printf '%s' "full"
 }
 
 PROFILE="$(normalize_vpn_profile "${1:-}")"
@@ -71,9 +65,7 @@ if ! command -v wg-quick >/dev/null 2>&1; then
 	exit 1
 fi
 
-if [[ "$PROFILE" == "full" ]]; then
-	echo "mpc-auth-vpn-enable-macos: warning — full-tunnel NAT is limited on macOS Docker Desktop; split-tunnel admin access is recommended." >&2
-fi
+echo "mpc-auth-vpn-enable-macos: warning — full-tunnel NAT is limited on macOS Docker Desktop. Admin VPN is full tunnel only." >&2
 
 if [[ "$OBFUSCATION" == "shadowsocks" ]]; then
 	echo "mpc-auth-vpn-enable-macos: warning — allow TCP/UDP ${SS_PORT} through macOS Firewall for remote Shadowsocks clients." >&2
@@ -85,7 +77,8 @@ macos_desktop_sudo install -m 0600 "${WG_SRC_DIR}/wg0.conf" "${WG_HOST_DIR}/wg0.
 
 _tmp_hooks="$(mktemp)"
 cp "${WG_SRC_DIR}/wg0.conf" "$_tmp_hooks"
-mpc_auth_vpn_prepare_wg0_conf "$_tmp_hooks" "$PROFILE" "$LISTEN_PORT" "$VPN_CIDR" "$MGMT_PORT" "$OBFUSCATION" "$SS_PORT"
+export MPC_AUTH_VPN_DNS_FILTER="${MPC_AUTH_VPN_DNS_FILTER:-none}"
+mpc_auth_vpn_prepare_wg0_conf "$_tmp_hooks" "$PROFILE" "$LISTEN_PORT" "$VPN_CIDR" "$MGMT_PORT" "$OBFUSCATION" "$SS_PORT" "$MPC_AUTH_VPN_DNS_FILTER"
 macos_desktop_sudo install -m 0600 "$_tmp_hooks" "${WG_HOST_DIR}/wg0.conf"
 rm -f "$_tmp_hooks"
 
@@ -96,20 +89,13 @@ if [[ "$OBFUSCATION" == "shadowsocks" ]]; then
 	mpc_auth_vpn_start_shadowsocks_background "$SS_PIDFILE" "$SS_LOG"
 fi
 
-proxy_py="$(mpc_auth_vpn_mgmt_proxy_py || true)"
-if [[ -n "$proxy_py" ]] && command -v python3 >/dev/null 2>&1; then
-	if [[ -f "$PROXY_PIDFILE" ]]; then
-		old_pid="$(cat "$PROXY_PIDFILE" 2>/dev/null || true)"
-		if [[ -n "$old_pid" ]] && kill -0 "$old_pid" 2>/dev/null; then
-			kill "$old_pid" 2>/dev/null || true
-		fi
-		rm -f "$PROXY_PIDFILE"
+# Management proxy is retired. Node attach stays on the SSH tunnel.
+if [[ -f "$PROXY_PIDFILE" ]]; then
+	old_pid="$(cat "$PROXY_PIDFILE" 2>/dev/null || true)"
+	if [[ -n "$old_pid" ]] && kill -0 "$old_pid" 2>/dev/null; then
+		kill "$old_pid" 2>/dev/null || true
 	fi
-	MPC_AUTH_VPN_BIND=10.8.0.1 MPC_AUTH_VPN_MGMT_PORT="${MGMT_PORT}" \
-		nohup python3 "$proxy_py" >>"${HERE}/../vpn-mgmt-proxy.log" 2>&1 &
-	echo $! >"$PROXY_PIDFILE"
-else
-	echo "mpc-auth-vpn-enable-macos: python3 management proxy missing — VPN clients cannot reach 10.8.0.1:${MGMT_PORT}" >&2
+	rm -f "$PROXY_PIDFILE"
 fi
 
 macos_desktop_sudo mkdir -p "$(dirname "$STATE_FILE")"
@@ -120,7 +106,7 @@ path = os.environ["STATE_FILE"]
 obfuscation = os.environ.get("OBFUSCATION", "none")
 payload = {
     "active": True,
-    "profile": os.environ.get("PROFILE", "split"),
+    "profile": "full",
     "obfuscation": obfuscation,
     "listenPort": int(os.environ.get("LISTEN_PORT", "51820")),
     "directWireGuardBlocked": obfuscation == "shadowsocks",

@@ -15,8 +15,6 @@ fail() {
 cat >"${tmp}/configs.yaml" <<'EOF'
 PublicDiscoveryPort: 18080
 ScannerRelayerPort: 18081
-BrowserHTTPS:
-  Port: 8443
 ContinuumdaoNodeApp:
   Enabled: true
   HostPort: 3333
@@ -42,8 +40,8 @@ assert_not() {
 	fi
 }
 
-assert_in "pass in quick on en0 inet proto tcp from any to any port 8443 flags S/SA keep state (max-src-conn 80, max-src-conn-rate 30/1)"
-assert_in "block in quick on en0 inet proto tcp from any to any port 8443 flags S/SA"
+assert_not "port 8443"
+assert_not "port 3333"
 assert_in "pass in quick on en0 inet proto tcp from any to any port 8883 flags S/SA keep state (max-src-conn 16, max-src-conn-rate 2/1)"
 assert_in "pass in quick on en0 inet proto tcp from any to any port 22 flags S/SA keep state (max-src-conn 10, max-src-conn-rate 10/60)"
 assert_in "pass in quick on en0 inet proto tcp from { 198.51.100.20, 203.0.113.50 } to any port 18081 flags S/SA keep state (max-src-conn 40, max-src-conn-rate 20/1)"

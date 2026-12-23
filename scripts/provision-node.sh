@@ -50,8 +50,6 @@ Options:
   -p, --http-port PORT  Port for http:// URLs in nodeAddresses (default: 8081, per process_config.sh MPC_NODE_HTTP_PORT)
       --relay-host HOST Relay placeholder host (default: 0.0.0.0)
       --install-systemd Pass --install-mpc-auth-systemd to process_config.sh
-      --force-browser-certs  Pass --force-browser-https-certs
-      --no-loopback       Do not enable BrowserLoopbackReadHTTP / omit --enable-loopback-http
       --no-firewall       Pass --no-firewall to process_config.sh (desktop Docker extension: root not required)
       --no-agent-llm-config-path  Pass --no-agent-llm-config-path to process_config.sh
   -h, --help            Show this help
@@ -160,8 +158,6 @@ CONFIG_FILE=""
 NODE_IP=""
 HTTP_PORT=""
 INSTALL_SYSTEMD=false
-FORCE_BROWSER=false
-ENABLE_LOOPBACK=true
 FIREWALL=true
 SKIP_AGENT_LLM_CONFIG_PATH=false
 NODE_MGT_KEY_CLI=""
@@ -198,12 +194,8 @@ while [[ $# -gt 0 ]]; do
             INSTALL_SYSTEMD=true
             shift
             ;;
-        --force-browser-certs)
-            FORCE_BROWSER=true
-            shift
-            ;;
-        --no-loopback)
-            ENABLE_LOOPBACK=false
+        --force-browser-certs|--no-loopback)
+            echo "warning: $1 is ignored (Browser HTTPS / loopback HTTP setup was removed)" >&2
             shift
             ;;
         --no-firewall)
@@ -452,21 +444,9 @@ install_progress_topic_done provision-setup
 
 export SKIP_NODE_ADDRESS_MENU="${SKIP_NODE_ADDRESS_MENU:-1}"
 
-if [ "$ENABLE_LOOPBACK" = true ]; then
-    export ENABLE_BROWSER_LOOPBACK_READ_HTTP="${ENABLE_BROWSER_LOOPBACK_READ_HTTP:-1}"
-else
-    export ENABLE_BROWSER_LOOPBACK_READ_HTTP="${ENABLE_BROWSER_LOOPBACK_READ_HTTP:-0}"
-fi
-
 PC_ARGS=()
-if [ "$ENABLE_LOOPBACK" = true ]; then
-    PC_ARGS+=(--enable-loopback-http)
-fi
 if [ "$INSTALL_SYSTEMD" = true ]; then
     PC_ARGS+=(--install-mpc-auth-systemd)
-fi
-if [ "$FORCE_BROWSER" = true ]; then
-    PC_ARGS+=(--force-browser-https-certs)
 fi
 if [ "$FIREWALL" = false ]; then
     PC_ARGS+=(--no-firewall)

@@ -30,7 +30,7 @@ Wrong install (root-only tree, custom folder, remapped ports): [Agent install an
 - **`packaging/ppa/`** — Ubuntu PPA package **`mpa-wallet`** (host packages + install scripts). Installing the package does not create a node. Debian keeps the curl installer.
 - **`tools/provision-command.js`** — MPA frontend curl/SSH command builder.
 - **`tools/bootstrap_key_provision.py`** — Ed25519 bootstrap / **`DeterministicNodeKey`**.
-- **`mosquitto/config/`**, **`webTLS/config/certs/`** — MQTT TLS and browser HTTPS material.
+- **`mosquitto/config/`** — MQTT TLS material.
 
 ## One-shot VPS install
 
@@ -124,16 +124,19 @@ Windows/WSL: [`scripts/uninstall-node-docker-desktop.sh`](scripts/uninstall-node
 
 | Port | Bind | Role |
 |------|------|------|
-| **3333** | host (node-app) | Local dashboard. SSH tunnel left **and** right: `127.0.0.1:3333`. |
+| **3333** | `127.0.0.1` | Node-hosted dashboard. Loopback only. SSH tunnel left **and** right: `127.0.0.1:3333`. |
 | **8080** | `127.0.0.1` | Management API (`ManagementAPIsPort`). Attach at **`127.0.0.1:8080`**. |
 | **18080** | public | Discovery (`PublicDiscoveryPort`). |
-| **18081** | public | Scanner / relayer (`ScannerRelayerPort`). |
-| **8443** | public | Browser HTTPS (self-signed `browser.crt`). |
+| **18081** | source-scoped or closed | Scanner / relayer (`ScannerRelayerPort`). UFW allows only configured scanner/relayer sources. |
 | **8446** | `127.0.0.1` | continuum-mcp `/mcp` (Path A). |
-| **8883** | public on **relay** | MQTT TLS. |
+| **8883** | public on **relay** | MQTT TLS. Relay only. |
+| **18090** | `127.0.0.1` | Inbound webhooks / Telegram. Expose with ngrok after rotating **`WEBHOOK_SECRET_TELEGRAM_UPDATES`**. |
+| **22** | public, optional allowlist | SSH. Node-page **SSH Access** requires at least two distinct IPs to enable. |
 | **8081** | not a listener | Default port in **`nodeAddresses`** peer URLs (`process_config.sh` `MPC_NODE_HTTP_PORT`). **Not** attach. |
 
-Attach / SSH from one PC: use **3333, 8080, 18080, 8446** only — same local and remote `-L` ports. One tunnel and one node at a time.
+Remote operator attach is an SSH tunnel to the node-hosted app **`127.0.0.1:3333`**, management **`127.0.0.1:8080`**, and discovery **18080**. Attach / SSH from one PC: use **3333, 8080, 18080, 8446** only — same local and remote `-L` ports. One tunnel and one node at a time.
+
+Admin VPN is **full tunnel only** and is a **network path only**. It cannot reach the node API, agent, or SSH. Split tunnel and the management proxy are removed.
 
 ### Compose stack
 
@@ -143,7 +146,7 @@ Typical services:
 
 - **mongodb** — `127.0.0.1:27017` only
 - **app** (mpc-auth) — `continuumdao/mpc-auth:latest` unless **`MPC_AUTH_COMPOSE_APP_IMAGE`** is set **before** `process_config.sh`
-- **dashboard** — `continuumdao/continuumdao-node-app:latest` on **3333**
+- **dashboard** — `continuumdao/continuumdao-node-app:latest` on **127.0.0.1:3333**
 - **continuum-mcp** — loopback **8446**
 - **mosquitto** — **relay template only** (first IP in `nodeAddresses`)
 

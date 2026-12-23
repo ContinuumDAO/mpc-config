@@ -90,8 +90,6 @@ Provision options (at least one management key required):
   -i, --ip ADDRESS            This node's public IPv4 (strongly recommended on VPS)
   -p, --http-port PORT        nodeAddresses HTTP port (default 8081)
       --relay-host HOST       Relay placeholder (default 0.0.0.0)
-      --force-browser-certs   Pass --force-browser-https-certs to process_config.sh
-      --no-loopback             Disable browser loopback HTTP
       --no-firewall             Skip UFW setup in process_config.sh
       --no-agent-llm-config-path
 
@@ -268,7 +266,11 @@ while [[ $# -gt 0 ]]; do
 		PROVISION_ARGS+=("$1" "$2")
 		shift 2
 		;;
-	--force-browser-certs | --no-loopback | --no-firewall | --no-agent-llm-config-path)
+	--force-browser-certs | --no-loopback)
+		echo "warning: $1 is ignored (Browser HTTPS / loopback HTTP setup was removed)" >&2
+		shift
+		;;
+	--no-firewall | --no-agent-llm-config-path)
 		PROVISION_ARGS+=("$1")
 		shift
 		;;

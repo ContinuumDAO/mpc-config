@@ -54,17 +54,6 @@ SERVER_CSR="${CERT_DIR}/server.csr"
 SERVER_CRT="${CERT_DIR}/server.crt"
 CERT_VALIDITY_DAYS=365
 
-# Browser HTTPS (TLS for DAO app): certs on host, mounted at /webTLS/config/certs in Docker
-WEB_TLS_HOST_DIR="${REPO_ROOT}/webTLS/config/certs"
-BROWSER_HTTPS_CRT="${WEB_TLS_HOST_DIR}/browser.crt"
-BROWSER_HTTPS_KEY="${WEB_TLS_HOST_DIR}/browser.key"
-BROWSER_HTTPS_CONTAINER_CERT="/webTLS/config/certs/browser.crt"
-BROWSER_HTTPS_CONTAINER_KEY="/webTLS/config/certs/browser.key"
-DEFAULT_BROWSER_HTTPS_ORIGIN="https://mpa.continuumdao.org"
-# Pattern B (DAO app mints JWTs): public JWKS + issuer. Pattern A (standalone Railway issuer) — override in configs.yaml before merge.
-DEFAULT_BROWSER_HTTPS_JWKS_URL="https://mpa.continuumdao.org/api/node-read/jwks"
-DEFAULT_BROWSER_HTTPS_EXPECTED_ISSUER="https://mpa.continuumdao.org"
-
 # HTTP port written into nodeAddresses URLs (management API); default Docker mapping is often 8080—set to match your deployment.
 MPC_NODE_HTTP_PORT=8081
 
@@ -72,13 +61,9 @@ MPC_NODE_HTTP_PORT=8081
 # This host must still appear in nodeAddresses as some peer (not necessarily first); script uses client/MQTT path until first is a real relay IP.
 NODE_ADDRESSES_RELAY_PLACEHOLDER_IPV4="0.0.0.0"
 
-# BrowserLoopbackReadHTTP listener port (mpc-auth); must match docker-compose 127.0.0.1:<host>:<container> mapping.
-DEFAULT_BROWSER_LOOPBACK_READ_HTTP_PORT="${DEFAULT_BROWSER_LOOPBACK_READ_HTTP_PORT:-8445}"
-
-# Certificate regeneration: set to 1 or use --force-mqtt-certs / --force-browser-https-certs to overwrite existing files.
-# Default is to leave existing mosquitto/config/certs/* and webTLS/config/certs/* in place (avoids permission errors).
+# Certificate regeneration: set to 1 or use --force-mqtt-certs to overwrite existing files.
+# Default is to leave existing mosquitto/config/certs/* in place (avoids permission errors).
 FORCE_REGENERATE_MQTT_CERTS="${FORCE_REGENERATE_MQTT_CERTS:-0}"
-FORCE_REGENERATE_BROWSER_HTTPS_CERTS="${FORCE_REGENERATE_BROWSER_HTTPS_CERTS:-0}"
 
 # UFW: set to 1 to add "ufw allow" for ManagementAPIsPort (default 8080). Default is 0 — the management
 # port is NOT opened in UFW; use cloud SG / VPN, or bind Docker to 127.0.0.1:8080:8080 for stricter lockdown.
@@ -612,7 +597,6 @@ _process_config_finalize_repo_ownership_after_sudo() {
     done
     shopt -u nullglob
     process_config_transfer_repo_path_to_invoking_user "$CERT_DIR"
-    _process_config_chown_repo_tree_if_sudo_root "$WEB_TLS_HOST_DIR"
     _process_config_ensure_path_owned_by_invoking_user "${compose_root}/${DEFAULT_AGENT_LLM_CONFIG_DIR}"
     _process_config_ensure_path_owned_by_invoking_user "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
     _process_config_share_derive_session_dir "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
@@ -3804,7 +3788,7 @@ confirm_overwrite_mqtt_certs() {
     if [ ! -f "$CA_KEY" ] && [ ! -f "$CA_CRT" ] && [ ! -f "$SERVER_KEY" ] && [ ! -f "$SERVER_CRT" ]; then
         return 0
     fi
-    print_info "Some Mosquitto (MQTT TLS) broker certificate files already exist (MQTT broker, e.g. port 8883 — not Browser HTTPS / webTLS):"
+    print_info "Some Mosquitto (MQTT TLS) broker certificate files already exist (MQTT broker, e.g. port 8883):"
     [ -f "$CA_KEY" ] && echo "  - $CA_KEY"
     [ -f "$CA_CRT" ] && echo "  - $CA_CRT"
     [ -f "$SERVER_KEY" ] && echo "  - $SERVER_KEY"
@@ -4589,33 +4573,11 @@ process_config_sync_compose_role_only() {
         needs_full_stack=1
     fi
 
-    BROWSER_LOOPBACK_READ_HTTP_ENABLED=0
-    if command -v python3 &> /dev/null; then
-        local _blr_infer
-        _blr_infer=$(python3 -c "
-import sys
-try:
-    from ruamel.yaml import YAML
-except ImportError:
-    print(0); raise SystemExit
-p = sys.argv[1]
-y = YAML()
-with open(p) as f:
-    d = y.load(f) or {}
-b = d.get('BrowserLoopbackReadHTTP') if isinstance(d, dict) else None
-port = int(b.get('Port') or 0) if isinstance(b, dict) else 0
-print(1 if port > 0 else 0)
-" "$CONFIG_FILE" 2>/dev/null) || _blr_infer=0
-        if [ "$_blr_infer" = "1" ]; then
-            BROWSER_LOOPBACK_READ_HTTP_ENABLED=1
-        fi
-    fi
-
     case "$skip_agent_llm" in
         true|1) _agent_llm_compose_enable=0 ;;
     esac
 
-    configure_docker_compose "$IS_RELAY_NODE" "$BROWSER_LOOPBACK_READ_HTTP_ENABLED" "$app_image_override" "$CONFIG_FILE" "$_agent_llm_compose_enable"
+    configure_docker_compose "$IS_RELAY_NODE" "$app_image_override" "$CONFIG_FILE" "$_agent_llm_compose_enable"
 
     if [ "$IS_RELAY_NODE" = "true" ]; then
         configure_mqtt_broker "$CONFIG_FILE" "true"
@@ -4692,13 +4654,12 @@ print(1 if port > 0 else 0)
 
 # Configure docker-compose.yml based on node type (relay or client).
 # Uses two fixed files: docker-compose.relay.yml and docker-compose.client.yml.
-# Copies the appropriate one to docker-compose.yml, then applies loopback port mapping (see apply_docker_compose_loopback_mapping).
+# Copies the appropriate one to docker-compose.yml.
 # When script is in console/, look for compose files in script dir then in parent (repo root).
 configure_docker_compose() {
     local is_relay_node="$1"
-    local enable_loopback="${2:-0}"
-    local app_image_override="${3:-}"
-    local configs_yaml_path="${4:-}"
+    local app_image_override="${2:-}"
+    local configs_yaml_path="${3:-}"
     local script_dir="$(cd "$(dirname "$0")" && pwd)"
     local compose_dir="$script_dir"
     if [ -d "$script_dir/mosquitto/config" ]; then
@@ -4734,15 +4695,14 @@ configure_docker_compose() {
     
     if cp "$template" "$docker_compose_file" 2>/dev/null; then
         print_success "docker-compose.yml configured for $node_type node (copied from $(basename "$template"))"
-        apply_docker_compose_loopback_mapping "$docker_compose_file" "$enable_loopback" || true
         if [ -n "$app_image_override" ]; then
             apply_docker_compose_mpc_auth_image "$docker_compose_file" "$app_image_override"
         fi
         apply_docker_compose_continuumdao_node_app "$docker_compose_file" "$configs_yaml_path" || true
         apply_docker_compose_continuum_mcp_server "$docker_compose_file" "$configs_yaml_path" || true
-        apply_docker_compose_agent_llm_config_env "$docker_compose_file" "${5:-1}" || true
+        apply_docker_compose_agent_llm_config_env "$docker_compose_file" "${4:-1}" || true
         apply_docker_compose_vpn_env "$docker_compose_file" || true
-        apply_docker_compose_agent_llm_config_defaults_volume "$docker_compose_file" "${5:-1}" || true
+        apply_docker_compose_agent_llm_config_defaults_volume "$docker_compose_file" "${4:-1}" || true
         if [ "$is_relay_node" = "true" ]; then
             apply_docker_compose_relay_mqtt_hairpin_extra_hosts "$docker_compose_file" "$configs_yaml_path" || true
         fi
@@ -4925,14 +4885,6 @@ else:
 
 mgt_port = scalar_int(d.get("ManagementAPIsPort"), 8080)
 pub_port = scalar_int(d.get("PublicDiscoveryPort"), 18080)
-bh = d.get("BrowserHTTPS")
-bh_port_raw = None
-if isinstance(bh, dict):
-    bh_port_raw = bh.get("Port")
-if bh_port_raw is None or bh_port_raw == 0:
-    bh_use = 8443
-else:
-    bh_use = scalar_int(bh_port_raw, 8443)
 
 if host_port <= 0 or host_port > 65535:
     host_port = 3333
@@ -4986,13 +4938,12 @@ if enabled:
         f"      NODE_READ_DISCOVERY_ALLOW_PRIVATE: {disc_allow_private_env}\n"
         f"      NODE_READ_DISCOVERY_UPSTREAM_HOST: {yaml_sq(upstream_use)}\n"
         f'      DEFAULT_NODE_DISCOVERY_PORT: "{pub_port}"\n'
-        f'      BROWSER_HTTPS_PORT: "{bh_use}"\n'
         f'      MANAGEMENT_API_PORT: "{mgt_port}"\n'
         f'      MPC_AUTH_USER_FOLDER: "/app/user_folder"\n'
         f"    volumes:\n"
         f"      - ./user_folder:/app/user_folder\n"
         f"    ports:\n"
-        f'      - "{host_port}:3000"\n'
+        f'      - "127.0.0.1:{host_port}:3000"\n'
         f"    networks:\n"
         f"      - local-network\n"
         f"{END}"
@@ -5374,12 +5325,16 @@ egress_pending_line = "      MPC_AUTH_VPN_EGRESS_PENDING_FILE: /var/lib/mpc-auth
 egress_state_line = "      MPC_AUTH_VPN_EGRESS_STATE_FILE: /var/lib/mpc-auth-docker/vpn-egress-state.json\n"
 bitcoin_pending_line = "      MPC_AUTH_BITCOIN_CORE_PENDING_FILE: /var/lib/mpc-auth-docker/pending-bitcoin-core.json\n"
 bitcoin_disk_line = "      BitcoinCoreDiskPath: /var/lib/mpc-auth-docker\n"
+ssh_pending_line = "      MPC_AUTH_SSH_ACCESS_PENDING_FILE: /var/lib/mpc-auth-docker/pending-ssh-access.json\n"
+ssh_state_line = "      MPC_AUTH_SSH_ACCESS_STATE_FILE: /var/lib/mpc-auth-docker/ssh-access-state.json\n"
 pat_pending = re.compile(r"^\s*#?\s*MPC_AUTH_VPN_PENDING_FILE:\s*")
 pat_state = re.compile(r"^\s*#?\s*MPC_AUTH_VPN_STATE_FILE:\s*")
 pat_egress_pending = re.compile(r"^\s*#?\s*MPC_AUTH_VPN_EGRESS_PENDING_FILE:\s*")
 pat_egress_state = re.compile(r"^\s*#?\s*MPC_AUTH_VPN_EGRESS_STATE_FILE:\s*")
 pat_bitcoin_pending = re.compile(r"^\s*#?\s*MPC_AUTH_BITCOIN_CORE_PENDING_FILE:\s*")
 pat_bitcoin_disk = re.compile(r"^\s*#?\s*BitcoinCoreDiskPath:\s*")
+pat_ssh_pending = re.compile(r"^\s*#?\s*MPC_AUTH_SSH_ACCESS_PENDING_FILE:\s*")
+pat_ssh_state = re.compile(r"^\s*#?\s*MPC_AUTH_SSH_ACCESS_STATE_FILE:\s*")
 reboot_pat = re.compile(r"^\s*MPC_AUTH_PENDING_REBOOT_FILE:")
 
 if not path:
@@ -5401,6 +5356,8 @@ found_egress_pending = False
 found_egress_state = False
 found_bitcoin_pending = False
 found_bitcoin_disk = False
+found_ssh_pending = False
+found_ssh_state = False
 changed = False
 for line in lines:
     if pat_pending.match(line):
@@ -5439,9 +5396,21 @@ for line in lines:
             changed = True
         out.append(bitcoin_disk_line)
         continue
+    if pat_ssh_pending.match(line):
+        found_ssh_pending = True
+        if line != ssh_pending_line:
+            changed = True
+        out.append(ssh_pending_line)
+        continue
+    if pat_ssh_state.match(line):
+        found_ssh_state = True
+        if line != ssh_state_line:
+            changed = True
+        out.append(ssh_state_line)
+        continue
     out.append(line)
 
-if not found_pending or not found_state or not found_egress_pending or not found_egress_state or not found_bitcoin_pending or not found_bitcoin_disk:
+if not found_pending or not found_state or not found_egress_pending or not found_egress_state or not found_bitcoin_pending or not found_bitcoin_disk or not found_ssh_pending or not found_ssh_state:
     insert_at = None
     for i, line in enumerate(out):
         if reboot_pat.match(line):
@@ -5463,6 +5432,10 @@ if not found_pending or not found_state or not found_egress_pending or not found
         block.append(bitcoin_pending_line)
     if not found_bitcoin_disk:
         block.append(bitcoin_disk_line)
+    if not found_ssh_pending:
+        block.append(ssh_pending_line)
+    if not found_ssh_state:
+        block.append(ssh_state_line)
     out[insert_at:insert_at] = block
     changed = True
 
@@ -5613,278 +5586,8 @@ _process_config_ensure_agent_llm_config_defaults_compose_volume() {
     apply_docker_compose_agent_llm_config_defaults_volume "$cf" 1 || true
 }
 
-# After copying a compose template, uncomment or comment the loopback-only port line for BrowserLoopbackReadHTTP.
-apply_docker_compose_loopback_mapping() {
-    local file="$1"
-    local enable="$2"
-    local port="${DEFAULT_BROWSER_LOOPBACK_READ_HTTP_PORT:-8445}"
-    if [ ! -f "$file" ]; then
-        print_warning "docker-compose file not found: $file"
-        return 1
-    fi
-    if ! command -v python3 &> /dev/null; then
-        print_warning "python3 not found — could not adjust loopback port mapping in docker-compose.yml"
-        return 1
-    fi
-    local _lc_action
-    _lc_action=$(
-        COMPOSE_LOOPBACK_FILE="$file" COMPOSE_LOOPBACK_ENABLE="$enable" COMPOSE_LOOPBACK_PORT="$port" python3 << 'PYCOMPOSE'
-import os
-import sys
-
-path = os.environ.get("COMPOSE_LOOPBACK_FILE", "")
-enable = os.environ.get("COMPOSE_LOOPBACK_ENABLE", "0").strip() == "1"
-port = os.environ.get("COMPOSE_LOOPBACK_PORT", "8445").strip()
-needle = f"127.0.0.1:{port}:{port}"
-if not path or not needle:
-    print("error", flush=True)
-    sys.exit(1)
-try:
-    with open(path, "r") as f:
-        lines = f.readlines()
-except OSError as e:
-    sys.stderr.write(f"{path}: {e}\n")
-    print("error", flush=True)
-    sys.exit(1)
-
-has_needle = any(needle in line for line in lines)
-action = "noop"
-
-if has_needle:
-    out = []
-    for line in lines:
-        if needle not in line:
-            out.append(line)
-            continue
-        stripped = line.lstrip()
-        if enable:
-            if stripped.startswith("# ") and needle in stripped:
-                out.append(f'      - "{needle}"\n')
-                action = "uncomment"
-            elif stripped.startswith('- "') and needle in stripped:
-                out.append(line)
-                action = "already_active"
-            else:
-                out.append(line)
-        else:
-            if stripped.startswith('- "') and needle in stripped:
-                out.append(f'      # - "{needle}"\n')
-                action = "comment"
-            else:
-                out.append(line)
-    lines = out
-elif not enable:
-    # has_needle false, disabling: nothing to change
-    pass
-else:
-    # Old docker-compose.yml (or hand-edited) with no loopback line: optionally insert after Browser HTTPS :8443 mapping.
-    if enable:
-        out = []
-        inserted = False
-        for line in lines:
-            out.append(line)
-            if inserted:
-                continue
-            st = line.lstrip()
-            if st.startswith("- ") and "8443:8443" in line:
-                out.append(
-                    "      # Optional: loopback read HTTP (mpc-auth BrowserLoopbackReadHTTP) — same JWT routes without TLS in browser (SSH tunnel).\n"
-                )
-                out.append(f'      - "{needle}"\n')
-                inserted = True
-                action = "inserted"
-        if not inserted:
-            print("missing_anchor", flush=True)
-            sys.exit(0)
-        lines = out
-
-with open(path, "w") as f:
-    f.writelines(lines)
-print(action, flush=True)
-PYCOMPOSE
-    )
-
-    case "$_lc_action" in
-        error)
-            print_warning "Could not read or patch docker-compose.yml for loopback HTTP."
-            ;;
-        missing_anchor)
-            print_warning "docker-compose.yml has no loopback line and no 8443:8443 port line to attach it after — add the mapping manually or update mpc-config templates and re-run."
-            ;;
-        inserted)
-            print_success "docker-compose.yml: inserted loopback read HTTP mapping (127.0.0.1:${port}:${port}; file had no prior loopback line)."
-            ;;
-        uncomment|already_active)
-            if [ "$enable" = "1" ]; then
-                print_success "docker-compose.yml: loopback read HTTP enabled on host (127.0.0.1:${port}:${port} → container)."
-            fi
-            ;;
-        comment)
-            print_info "docker-compose.yml: loopback read HTTP port mapping commented out (disabled)."
-            ;;
-        noop)
-            if [ "$enable" = "1" ]; then
-                print_warning "docker-compose.yml: loopback enabled in configs but no ${port} mapping line was found or inserted — check your compose file."
-            else
-                print_info "docker-compose.yml: loopback read HTTP port mapping left unchanged (disabled / no loopback block)."
-            fi
-            ;;
-    esac
-}
-
-# Interactive (or ENABLE_BROWSER_LOOPBACK_READ_HTTP / --enable-loopback-http) — sets BROWSER_LOOPBACK_READ_HTTP_ENABLED to 0 or 1.
-prompt_browser_loopback_read_http() {
-    if [ -n "${ENABLE_BROWSER_LOOPBACK_READ_HTTP+x}" ]; then
-        case "$ENABLE_BROWSER_LOOPBACK_READ_HTTP" in
-            1|yes|true|Y|y|YES|TRUE|on|ON)
-                BROWSER_LOOPBACK_READ_HTTP_ENABLED=1
-                ;;
-            *)
-                BROWSER_LOOPBACK_READ_HTTP_ENABLED=0
-                ;;
-        esac
-        print_info "Browser loopback read HTTP (SSH tunnel / http://127.0.0.1): $([ "$BROWSER_LOOPBACK_READ_HTTP_ENABLED" = 1 ] && echo ENABLED || echo disabled) (from ENABLE_BROWSER_LOOPBACK_READ_HTTP)"
-        return 0
-    fi
-    if [ ! -r /dev/tty ] || [ ! -w /dev/tty ]; then
-        BROWSER_LOOPBACK_READ_HTTP_ENABLED=0
-        if [ -n "${CONFIG_FILE:-}" ] && [ -f "$CONFIG_FILE" ] && command -v python3 &> /dev/null; then
-            local _blr_infer
-            _blr_infer=$(
-                CONFIG_FILE_BLR_Q="$CONFIG_FILE" python3 << 'PYINF' 2>/dev/null || true
-try:
-    from ruamel.yaml import YAML
-    import os
-    p = os.environ.get("CONFIG_FILE_BLR_Q", "")
-    if not p:
-        print(0)
-        raise SystemExit
-    y = YAML()
-    with open(p) as f:
-        d = y.load(f) or {}
-    b = d.get("BrowserLoopbackReadHTTP") if isinstance(d, dict) else None
-    port = int(b.get("Port") or 0) if isinstance(b, dict) else 0
-    print(1 if port > 0 else 0)
-except Exception:
-    print(0)
-PYINF
-            )
-            if [ "$_blr_infer" = "1" ]; then
-                BROWSER_LOOPBACK_READ_HTTP_ENABLED=1
-                print_info "Browser loopback read HTTP: enabled (preserved from existing configs.yaml; non-interactive run). Use --disable-loopback-http to turn off."
-                return 0
-            fi
-        fi
-        print_info "Browser loopback read HTTP: disabled (no TTY; use --enable-loopback-http or ENABLE_BROWSER_LOOPBACK_READ_HTTP=1)"
-        return 0
-    fi
-    echo ""
-    print_step "Optional: loopback HTTP read API (DAO app over SSH tunnel)"
-    print_info "Plain HTTP on 127.0.0.1 only — same JWT routes as Browser HTTPS; browser uses http://127.0.0.1 after ssh -L."
-    print_info "This updates configs.yaml and docker-compose.yml automatically (no manual editing)."
-    local _blr
-    read -r -p "Enable loopback HTTP for this node? [Y/n]: " _blr < /dev/tty || true
-    case "${_blr:-}" in
-        [nN]*) BROWSER_LOOPBACK_READ_HTTP_ENABLED=0 ;;
-        *) BROWSER_LOOPBACK_READ_HTTP_ENABLED=1 ;;
-    esac
-}
-
-# Copy CA certificate to remote nodes
-copy_certs_to_nodes() {
-    local config_file="$1"
-    local ca_cert="$2"
-    
-    if [ ! -f "$ca_cert" ]; then
-        print_error "CA certificate file not found: $ca_cert"
-        return 1
-    fi
-    
-    print_step "Copying MQTT CA certificate to client nodes..."
-    
-    # Get all node addresses (excluding the first one, which is the relay node)
-    local node_addresses=()
-    local first_addr=$(get_first_node_address "$config_file")
-    local first_host=""
-    if [ -n "$first_addr" ]; then
-        first_host=$(extract_host_from_url "$first_addr")
-    fi
-    
-    while IFS= read -r addr; do
-        [ -n "$addr" ] && [ "$addr" != "null" ] && node_addresses+=("$addr")
-    done < <(parse_node_addresses_from_yaml "$config_file")
-    
-    if [ ${#node_addresses[@]} -eq 0 ]; then
-        print_error "No node addresses found in configs.yaml"
-        return 1
-    fi
-    
-    local success_count=0
-    local fail_count=0
-    
-    for node_addr in "${node_addresses[@]}"; do
-        local node_host=$(extract_host_from_url "$node_addr")
-        
-        # Skip the first node (relay node - we're already on it)
-        if [ "$node_host" = "$first_host" ]; then
-            continue
-        fi
-        
-        print_info "Copying certificate to $node_host..."
-        
-        # Try to determine remote path from configs.yaml or use default
-        local remote_path="/mosquitto/config/certs/ca.crt"
-        
-        # Try to extract expected path from remote node's config (if accessible)
-        # For now, use default path
-        
-        # Try SCP copy
-        if command -v scp &> /dev/null; then
-            # Try with current user
-            if scp -o StrictHostKeyChecking=no -o ConnectTimeout=5 "$ca_cert" "${node_host}:${remote_path}" 2>/dev/null; then
-                print_success "Successfully copied to $node_host:$remote_path"
-                success_count=$((success_count + 1))
-                continue
-            fi
-            
-            # Try with root user
-            if scp -o StrictHostKeyChecking=no -o ConnectTimeout=5 "$ca_cert" "root@${node_host}:${remote_path}" 2>/dev/null; then
-                print_success "Successfully copied to root@$node_host:$remote_path"
-                success_count=$((success_count + 1))
-                continue
-            fi
-        fi
-        
-        # If SCP failed, provide manual instructions
-        print_warning "Could not automatically copy to $node_host"
-        print_info "  Manual copy required:"
-        print_info "    scp $ca_cert user@$node_host:$remote_path"
-        print_info "    Or use: rsync -avz $ca_cert user@$node_host:$remote_path"
-        fail_count=$((fail_count + 1))
-    done
-    
-    echo ""
-    if [ $success_count -gt 0 ]; then
-        print_success "Successfully copied certificate to $success_count node(s)"
-    fi
-    if [ $fail_count -gt 0 ]; then
-        print_warning "Could not automatically copy to $fail_count node(s) - manual copy required"
-        echo ""
-        print_info "To manually copy certificates:"
-        echo "  1. Use SCP: scp $ca_cert user@node-ip:/mosquitto/config/certs/ca.crt"
-        echo "  2. Or use rsync: rsync -avz $ca_cert user@node-ip:/mosquitto/config/certs/ca.crt"
-        echo "  3. Or transfer via secure file transfer method"
-        echo ""
-        print_info "After copying, ensure each node's configs.yaml has:"
-        echo "  MQTTTLS:"
-        echo "    CAFile: \"/mosquitto/config/certs/ca.crt\""
-    fi
-    
-    return 0
-}
-
 # Public IP for this machine as listed in configs.yaml nodeAddresses (same match as validate_node_ip).
-get_browser_https_node_ip() {
+get_this_node_ip_from_configs() {
     local config_file="$1"
     local node_addresses=()
     local local_ips=()
@@ -5922,197 +5625,26 @@ get_browser_https_node_ip() {
     return 1
 }
 
-# Generate browser HTTPS cert (IP SAN), write webTLS files, merge BrowserHTTPS into configs.yaml.
-setup_browser_https() {
+# Delete leftover BrowserHTTPS / BrowserLoopbackReadHTTP keys from configs.yaml.
+strip_browser_https_config_keys() {
     local config_file="$1"
-    local browser_ip
-    browser_ip=$(get_browser_https_node_ip "$config_file") || {
-        print_warning "Could not match this host to a node address — skipping Browser HTTPS setup"
+    if [ -z "$config_file" ] || [ ! -f "$config_file" ]; then
         return 0
-    }
-
-    print_step "Browser HTTPS — web access / DAO app TLS (port 8443, webTLS/; separate from Mosquitto MQTT TLS)..."
-    print_info "Using public IP from configs for certificate SAN: $browser_ip"
-
-    if ! mkdir -p "$WEB_TLS_HOST_DIR" 2>/dev/null; then
-        require_sudo_capable
-        if sudo mkdir -p "$WEB_TLS_HOST_DIR" 2>/dev/null; then
-            process_config_transfer_repo_path_to_invoking_user "$WEB_TLS_HOST_DIR"
-        else
-            print_error "Could not create $WEB_TLS_HOST_DIR"
-            return 1
-        fi
     fi
-
-    local need_cert=true
-    if [ -f "$BROWSER_HTTPS_CRT" ] && [ -f "$BROWSER_HTTPS_KEY" ]; then
-        if [ "${FORCE_REGENERATE_BROWSER_HTTPS_CERTS:-0}" != "1" ]; then
-            print_info "Browser HTTPS (webTLS) certificate files already exist — leaving them unchanged (not overwriting):"
-            echo "  - $BROWSER_HTTPS_CRT"
-            echo "  - $BROWSER_HTTPS_KEY"
-            if openssl x509 -in "$BROWSER_HTTPS_CRT" -noout -text 2>/dev/null | grep -Fq "IP Address:${browser_ip}"; then
-                print_success "Existing certificate includes SAN for IP $browser_ip"
-            else
-                print_warning "Existing certificate may not include SAN for IP $browser_ip — verify Browser HTTPS / Docker if connections fail"
-                print_info "To regenerate: remove browser.crt/browser.key under $WEB_TLS_HOST_DIR or run with --force-browser-https-certs"
-            fi
-            need_cert=false
-        else
-            if openssl x509 -in "$BROWSER_HTTPS_CRT" -noout -text 2>/dev/null | grep -Fq "IP Address:${browser_ip}"; then
-                need_cert=false
-            else
-                print_info "Regenerating Browser HTTPS (web) TLS cert — IP SAN mismatch or new IP (--force-browser-https-certs)"
-            fi
-        fi
-    fi
-
-    if [ "$need_cert" = true ]; then
-        local sslcnf
-        sslcnf=$(mktemp)
-        cat > "$sslcnf" <<EOF
-[ req ]
-distinguished_name = req_distinguished_name
-x509_extensions = v3_req
-prompt = no
-
-[ req_distinguished_name ]
-CN = mpc-browser-https
-
-[ v3_req ]
-subjectAltName = @alt_names
-basicConstraints = CA:FALSE
-keyUsage = digitalSignature, keyEncipherment
-extendedKeyUsage = serverAuth
-
-[ alt_names ]
-IP.1 = $browser_ip
-EOF
-        if openssl req -x509 -nodes -days 825 -newkey rsa:2048 \
-            -keyout "$BROWSER_HTTPS_KEY" -out "$BROWSER_HTTPS_CRT" \
-            -config "$sslcnf" -extensions v3_req 2>/dev/null; then
-            rm -f "$sslcnf"
-            chmod 600 "$BROWSER_HTTPS_KEY" 2>/dev/null || true
-            chmod 644 "$BROWSER_HTTPS_CRT" 2>/dev/null || true
-            _process_config_chown_repo_tree_if_sudo_root "$WEB_TLS_HOST_DIR"
-            print_success "Browser HTTPS (web) certificate: $BROWSER_HTTPS_CRT"
-        else
-            rm -f "$sslcnf"
-            print_error "Failed to generate Browser HTTPS (web) certificate"
-            return 1
-        fi
-    else
-        # With --force-browser-https-certs and SAN already matches, we only skipped regen — say so here.
-        # When leaving existing files without --force, messages were already printed above.
-        if [ "${FORCE_REGENERATE_BROWSER_HTTPS_CERTS:-0}" = "1" ]; then
-            print_success "Browser HTTPS (web) certificate already valid for IP $browser_ip"
-        fi
-    fi
-
     if ! command -v python3 &> /dev/null; then
-        print_warning "python3 not found — update configs.yaml BrowserHTTPS manually (see docs/internal/PROCESS_CONFIG_BROWSER_HTTPS.md)"
+        print_warning "python3 not found — cannot strip leftover BrowserHTTPS keys from configs.yaml"
         return 0
     fi
     require_ruamel_yaml || return 1
-    CONFIG_FILE_MERGE="$config_file" DEFAULT_ORIGIN_MERGE="$DEFAULT_BROWSER_HTTPS_ORIGIN" \
-    DEFAULT_JWKS_MERGE="$DEFAULT_BROWSER_HTTPS_JWKS_URL" \
-    DEFAULT_EXPECTED_ISSUER_MERGE="$DEFAULT_BROWSER_HTTPS_EXPECTED_ISSUER" \
-    CONTAINER_CERT_MERGE="$BROWSER_HTTPS_CONTAINER_CERT" CONTAINER_KEY_MERGE="$BROWSER_HTTPS_CONTAINER_KEY" \
-    python3 << 'PYMERGE'
+    CONFIG_FILE_STRIP="$config_file" python3 << 'PYSTRIP'
 import os
 import sys
 try:
     from ruamel.yaml import YAML
-    from ruamel.yaml.comments import CommentedMap
-except ImportError:
-    sys.stderr.write("configs.yaml: install ruamel.yaml (pip install --user 'ruamel.yaml')\n")
-    sys.exit(1)
-
-path = os.environ["CONFIG_FILE_MERGE"]
-default_origin = os.environ.get("DEFAULT_ORIGIN_MERGE", "https://mpa.continuumdao.org")
-default_jwks = os.environ.get("DEFAULT_JWKS_MERGE", "https://mpa.continuumdao.org/api/node-read/jwks").strip()
-default_expected_issuer = os.environ.get("DEFAULT_EXPECTED_ISSUER_MERGE", "https://mpa.continuumdao.org").strip()
-cert = os.environ["CONTAINER_CERT_MERGE"]
-key = os.environ["CONTAINER_KEY_MERGE"]
-
-yaml = YAML()
-yaml.preserve_quotes = True
-yaml.width = 4096
-yaml.indent(mapping=2, sequence=4, offset=2)
-
-with open(path, "r") as f:
-    data = yaml.load(f)
-if data is None:
-    data = {}
-if not isinstance(data, dict):
-    raise SystemExit("invalid yaml root")
-
-bh = data.get("BrowserHTTPS")
-if bh is None or not isinstance(bh, dict):
-    bh = CommentedMap()
-    data["BrowserHTTPS"] = bh
-
-bh["Port"] = 8443
-bh["CertFile"] = cert
-bh["KeyFile"] = key
-origins = bh.get("AllowedOrigins")
-if not origins or not isinstance(origins, list) or len(origins) == 0:
-    bh["AllowedOrigins"] = [default_origin]
-bh["ExpectedAudience"] = bh.get("ExpectedAudience") or "mpc-node-read"
-_ei = bh.get("ExpectedIssuer")
-if _ei is None or (isinstance(_ei, str) and not str(_ei).strip()):
-    bh["ExpectedIssuer"] = default_expected_issuer
-bh["EnforceNodeIPClaim"] = bool(bh.get("EnforceNodeIPClaim", True))
-_jw = bh.get("JWKSURL") or ""
-jwks = _jw.strip() if isinstance(_jw, str) else str(_jw).strip()
-if not jwks:
-    jwks = default_jwks
-bh["JWKSURL"] = jwks
-
-with open(path, "w") as f:
-    yaml.dump(data, f)
-PYMERGE
-    print_success "configs.yaml updated: BrowserHTTPS merged in place at end of file (header comments stay above the block; cert paths, AllowedOrigins, JWKSURL, ExpectedIssuer, ExpectedAudience, EnforceNodeIPClaim)"
-    print_info "Defaults: JWKSURL=$DEFAULT_BROWSER_HTTPS_JWKS_URL, ExpectedIssuer=$DEFAULT_BROWSER_HTTPS_EXPECTED_ISSUER (Pattern B). Override in configs.yaml for standalone issuer (Pattern A). Docker: port 8443, volume ./webTLS/config/certs. See docs/internal/PROCESS_CONFIG_BROWSER_HTTPS.md"
-}
-
-# Writes BrowserLoopbackReadHTTP.Port and NodeIPForJWTMatch from the loopback prompt (no manual configs.yaml edits).
-# Call after setup_browser_https so BrowserHTTPS is enabled first.
-apply_browser_loopback_read_http_config() {
-    local config_file="$1"
-    local enable_loopback="${2:-0}"
-    local port="${DEFAULT_BROWSER_LOOPBACK_READ_HTTP_PORT:-8445}"
-
-    if ! command -v python3 &> /dev/null; then
-        print_warning "python3 not found — cannot update BrowserLoopbackReadHTTP in configs.yaml"
-        return 1
-    fi
-    require_ruamel_yaml || return 1
-
-    local browser_ip=""
-    if [ "$enable_loopback" = "1" ]; then
-        browser_ip=$(get_browser_https_node_ip "$config_file") || browser_ip=""
-        if [ -z "$browser_ip" ]; then
-            print_warning "Could not match this host to a node address in configs.yaml — BrowserLoopbackReadHTTP.NodeIPForJWTMatch will be empty (JWT node_ip claim may need to match 127.0.0.1 or use DAO app public host field)."
-        fi
-    fi
-
-    CONFIG_FILE_BLR="$config_file" ENABLE_BLR="$enable_loopback" BLR_PORT="$port" BROWSER_IP_BLR="$browser_ip" python3 << 'PYBLR'
-import os
-import sys
-try:
-    from ruamel.yaml import YAML
-    from ruamel.yaml.comments import CommentedMap
 except ImportError:
     sys.exit(1)
 
-path = os.environ.get("CONFIG_FILE_BLR", "")
-enable = os.environ.get("ENABLE_BLR", "0").strip() == "1"
-try:
-    port = int(os.environ.get("BLR_PORT", "8445").strip())
-except ValueError:
-    port = 8445
-browser_ip = os.environ.get("BROWSER_IP_BLR", "").strip()
-
+path = os.environ.get("CONFIG_FILE_STRIP", "")
 if not path:
     sys.exit(1)
 
@@ -6124,28 +5656,25 @@ yaml.indent(mapping=2, sequence=4, offset=2)
 with open(path, "r") as f:
     data = yaml.load(f)
 if not isinstance(data, dict):
-    data = {}
-blr = data.get("BrowserLoopbackReadHTTP")
-if blr is None or not isinstance(blr, dict):
-    blr = CommentedMap()
-    data["BrowserLoopbackReadHTTP"] = blr
+    raise SystemExit(0)
 
-if enable:
-    blr["Port"] = port
-    blr["NodeIPForJWTMatch"] = browser_ip
+removed = []
+for key in ("BrowserHTTPS", "BrowserLoopbackReadHTTP"):
+    if key in data:
+        del data[key]
+        removed.append(key)
+
+if removed:
+    with open(path, "w") as f:
+        yaml.dump(data, f)
+    print("removed:" + ",".join(removed), flush=True)
 else:
-    blr["Port"] = 0
-    blr["NodeIPForJWTMatch"] = ""
-
-with open(path, "w") as f:
-    yaml.dump(data, f)
-PYBLR
-
-    if [ "$enable_loopback" = "1" ]; then
-        print_success "configs.yaml: BrowserLoopbackReadHTTP enabled (Port ${port}, NodeIPForJWTMatch set for this node). Restart docker-compose to apply."
-        print_info "See docs/internal/SSH_TUNNEL_LOOPBACK_HTTP.md"
-    else
-        print_info "configs.yaml: BrowserLoopbackReadHTTP disabled (Port 0)."
+    print("unchanged", flush=True)
+PYSTRIP
+    local _strip_rc=$?
+    if [ "$_strip_rc" -ne 0 ]; then
+        print_warning "Could not strip leftover BrowserHTTPS keys from configs.yaml"
+        return 0
     fi
 }
 
@@ -6157,18 +5686,13 @@ show_process_config_help() {
     echo "  --no-copy-certs   Do not copy via SSH (default); kept for explicit use / backward compatibility"
     echo "  --no-firewall     Skip the default host firewall step (ufw allow rules). Not recommended for production."
     echo "  --force-mqtt-certs              Prompt to overwrite existing mosquitto/config/certs/* (default: leave existing files)"
-    echo "  --force-browser-https-certs     Allow regenerating webTLS/config/certs/browser.* when SAN/IP mismatches (default: leave existing files)"
-    echo "  --enable-loopback-http          Enable SSH-tunnel loopback read HTTP (configs.yaml + docker-compose; non-interactive)"
-    echo "  --disable-loopback-http         Disable loopback read HTTP (non-interactive)"
     echo "  --no-systemd                    Skip optional mpc-auth Docker systemd installer prompts (after firewall; before Relayer check — see mpc-config/systemd/README.md)."
     echo "  --no-agent-llm-config-path      Do not set AgentLlmConfigDir in configs.yaml, agent_llm_config bind-mount, or MPC_AUTH_AGENT_LLM_CONFIG_FILE in docker-compose.yml."
     echo "  --install-mpc-auth-systemd      Non-interactive: sudo-run systemd/install-mpc-auth-docker-systemd.sh (requires sudo; may prompt restart)."
     echo "  --sync-compose-role-only        Non-interactive: switch docker-compose.yml relay/client from configs.yaml (host systemd; may generate MQTT certs)."
     echo "  --help | -h | -help | help   Show this message (arguments above + relay/client behavior below)"
     echo ""
-    echo "Environment (optional): FORCE_REGENERATE_MQTT_CERTS=1 / FORCE_REGENERATE_BROWSER_HTTPS_CERTS=1 same as the flags above."
-    echo "  ENABLE_BROWSER_LOOPBACK_READ_HTTP=0|1 — loopback HTTP when not using an interactive TTY (or override the prompt)."
-    echo "  DEFAULT_BROWSER_LOOPBACK_READ_HTTP_PORT — listener/host port (default 8445; must match docker-compose mapping)."
+    echo "Environment (optional): FORCE_REGENERATE_MQTT_CERTS=1 same as --force-mqtt-certs."
     echo "  UFW_OPEN_MANAGEMENT_PORT=1 — add ufw allow for ManagementAPIsPort (default: management port not opened in UFW)."
     echo "  APPLY_LOOPBACK_MONGO_OWNER_FW=0 — skip UFW after.rules patch that drops non-root → 127.0.0.1:Mongo (default: apply)."
     echo "  MONGO_LOOPBACK_FW_PORT=<n> — override published Mongo TCP port used in that drop rule (default 27017)."
@@ -6220,15 +5744,13 @@ show_process_config_help() {
     echo "  - Validates configuration"
     echo "  - Validates database connectivity (if PreSigningVerification is configured)"
     echo "  - Generates MQTT (mosquitto) certificates"
-    echo "  - Enables Browser HTTPS: TLS cert in webTLS/config/certs, configs.yaml BrowserHTTPS, Docker 8443"
-    echo "  - Prompts for SSH tunnel loopback HTTP [Y/n] interactive default: enable (or use --enable-loopback-http / ENABLE_BROWSER_LOOPBACK_READ_HTTP); updates configs.yaml and docker-compose.yml"
     echo "  - Does not copy CA to client nodes by default (use --copy-certs for automatic SSH copy)"
     echo ""
     echo "On CLIENT NODES:"
     echo "  - Validates configuration"
     echo "  - Validates database connectivity (if PreSigningVerification is configured)"
     echo "  - Validates CA certificate is configured correctly"
-    echo "  - Generates Browser HTTPS cert for this node's IP + updates configs.yaml (MQTT CA only on relay)"
+    echo "  - MQTT CA is issued on the relay only"
     echo ""
     echo "Note: Relayer API connectivity validation requires curl to be installed."
     echo "      If PreSigningVerification is configured, ensure RelayerAPIURL is set"
@@ -6237,15 +5759,16 @@ show_process_config_help() {
     echo "Host firewall:"
     echo "  By default this script runs a host firewall step (ufw when available), which requires sudo for ufw status/rules."
     echo "  Rules: allow SSH (22),"
-    echo "  Browser HTTPS (8443), PublicDiscoveryPort (18080, minimal discovery only), ScannerRelayerPort (18081 — required for scanner/relayer, distinct from 18080),"
+    echo "  PublicDiscoveryPort (18080, minimal discovery only), ScannerRelayerPort (18081 — required for scanner/relayer, distinct from 18080),"
     echo "  ManagementAPIsPort (8080), relay MQTT (8883). ScannerRelayerPort uses *scoped* UFW rules when"
     echo "  PreSigningVerification.RelayerAPIURL and/or ScannerAPIURLs resolve to IPv4 (see configs.yaml)."
     echo "  ManagementAPIsPort is not opened in UFW by default; set UFW_OPEN_MANAGEMENT_PORT=1 if peers/operators need inbound HTTP to the management API."
+    echo "  Dashboard HostPort (default 3333) stays loopback-only (compose binds 127.0.0.1) and is not opened in UFW."
     echo "  Connection guard (scripts/lib/mpc-auth-ddos-guard.sh): per-IP caps on the published TCP ports via DOCKER-USER,"
     echo "  and on SSH via INPUT. VPN interfaces, WireGuard, and Shadowsocks are not capped. An enabled udp2raw listen port is skipped."
     echo "  Loopback Mongo: after baseline rules, installs /etc/ufw/after.rules DROP for non-root → 127.0.0.1:Mongo (disable: APPLY_LOOPBACK_MONGO_OWNER_FW=0)."
-    echo "  Peer egress VPN (wg-egress): opens UFW UDP WireGuardEgress.ListenPort (default 51830), TCP+UDP ShadowsocksEgress (8390), UDP WgObfuscatorEgress (51832), TCP Udp2rawEgress (8443)."
-    echo "  Also prints provider-panel reminders — cloud SG must allow the same transport ports when obfuscation is used."
+    echo "  Peer egress VPN ports (WireGuardEgress 51830, ShadowsocksEgress 8390, WgObfuscatorEgress 51832, Udp2rawEgress 8443) are opened by the VPN enable scripts for the active transport only."
+    echo "  Cloud SG must allow the same transport ports when obfuscation is used."
     echo "  If UFW is inactive, you are prompted (via /dev/tty) to run sudo ufw enable, or enable manually."
     echo "  Use --no-firewall to skip (not recommended for production / financial nodes)."
     echo ""
@@ -6330,7 +5853,7 @@ _firewall_collect_scanner_relayer_sources() {
 
 # Read listener ports from configs.yaml root (same semantics as mpc-auth node). Uses ruamel.yaml so we do not
 # depend on which `yq` binary is installed (mikefarah `yq eval` vs python-yq — the latter breaks `.ScannerRelayerPort`).
-# Prints: ManagementAPIsPort|PublicDiscoveryPort|BrowserHTTPSFirewallPort|ScannerRelayerPort
+# Prints: ManagementAPIsPort|PublicDiscoveryPort|ScannerRelayerPort
 _firewall_read_listener_ports_from_configs_yaml() {
     local config_file="$1"
     FW_PORTS_CFG="$config_file" python3 << 'PYFWPORTS'
@@ -6362,17 +5885,8 @@ def _scalar_int(v, default):
 mgt = _scalar_int(d.get("ManagementAPIsPort"), 8080)
 pub = _scalar_int(d.get("PublicDiscoveryPort"), 18080)
 sr = _scalar_int(d.get("ScannerRelayerPort"), 0)
-bh = d.get("BrowserHTTPS")
-bp = None
-if isinstance(bh, dict):
-    bp = bh.get("Port")
-# Match prior yq intent: missing or 0 → use 8443 for firewall allow line (Browser HTTPS listener default)
-if bp is None or bp == 0:
-    bh_fw = 8443
-else:
-    bh_fw = _scalar_int(bp, 8443)
 
-print(f"{mgt}|{pub}|{bh_fw}|{sr}")
+print(f"{mgt}|{pub}|{sr}")
 PYFWPORTS
 }
 
@@ -6672,74 +6186,6 @@ PYCODE
     print_success "Installed loopback Mongo owner-drop in $ar and reloaded UFW."
 }
 
-# ContinuumdaoNodeApp.Enabled + HostPort — for UFW allow on dashboard HTTP (HostPort maps host → container 3000).
-_firewall_read_continuumdao_node_app_listen() {
-    local config_file="$1"
-    if [ -z "$config_file" ] || [ ! -f "$config_file" ]; then
-        return 1
-    fi
-    if ! command -v python3 >/dev/null 2>&1; then
-        return 1
-    fi
-    FW_NODE_APP_LISTEN_CFG="$config_file" python3 <<'PYFNA'
-import os
-import sys
-
-try:
-    from ruamel.yaml import YAML
-except ImportError:
-    sys.exit(2)
-
-path = os.environ.get("FW_NODE_APP_LISTEN_CFG", "")
-if not path:
-    sys.exit(1)
-
-y = YAML()
-with open(path, encoding="utf-8") as f:
-    d = y.load(f) or {}
-if not isinstance(d, dict):
-    d = {}
-
-
-def scalar_int(val, default):
-    if val is None:
-        return default
-    try:
-        return int(val)
-    except (TypeError, ValueError):
-        return default
-
-
-def scalar_bool(val, default):
-    if val is None:
-        return default
-    if isinstance(val, bool):
-        return val
-    s = str(val).strip().lower()
-    if s in ("0", "false", "no", "off", ""):
-        return False
-    if s in ("1", "true", "yes", "on"):
-        return True
-    return default
-
-
-na = d.get("ContinuumdaoNodeApp")
-enabled = True
-host_port = 3333
-if na is None:
-    pass
-elif isinstance(na, dict):
-    enabled = scalar_bool(na.get("Enabled"), True)
-    host_port = scalar_int(na.get("HostPort"), host_port)
-else:
-    enabled = False
-
-if host_port <= 0 or host_port > 65535:
-    host_port = 3333
-print(f"{1 if enabled else 0}|{host_port}", flush=True)
-PYFNA
-}
-
 apply_process_config_firewall() {
     local config_file="$1"
     local skip_firewall="$2"
@@ -6759,20 +6205,18 @@ apply_process_config_firewall() {
     local fw_backend
     fw_backend="$(_host_firewall_backend)"
 
-    local mgt_port pub_port bh_port sr_port
+    local mgt_port pub_port sr_port
     local _pl
     if _pl=$(_firewall_read_listener_ports_from_configs_yaml "$config_file" 2>/dev/null) && [ -n "$_pl" ]; then
-        IFS='|' read -r mgt_port pub_port bh_port sr_port <<< "$_pl"
+        IFS='|' read -r mgt_port pub_port sr_port <<< "$_pl"
     else
         # Fallback if ruamel.yaml missing: yq (mikefarah) — may fail if only python-yq is installed
         mgt_port=$(yq eval '.ManagementAPIsPort // 8080' "$config_file" 2>/dev/null || echo 8080)
         pub_port=$(yq eval '.PublicDiscoveryPort // 18080' "$config_file" 2>/dev/null || echo 18080)
-        bh_port=$(yq eval '(.BrowserHTTPS // {}).Port // 8443' "$config_file" 2>/dev/null || echo 8443)
         sr_port=$(yq eval '.ScannerRelayerPort // 0' "$config_file" 2>/dev/null || echo 0)
         mgt_port="${mgt_port//[$'\t\r\n']/}"
         pub_port="${pub_port//[$'\t\r\n']/}"
         sr_port="${sr_port//[$'\t\r\n']/}"
-        bh_port="${bh_port//[$'\t\r\n']/}"
         print_warning "Could not read ports via ruamel.yaml — using yq fallback (install: sudo apt install python3-ruamel.yaml)"
     fi
     # BOM / odd indent: last-chance grep for ScannerRelayerPort if still 0
@@ -6785,13 +6229,13 @@ apply_process_config_firewall() {
         fi
     fi
 
-    print_info "Ports from configs.yaml: ManagementAPIsPort=$mgt_port, PublicDiscoveryPort=$pub_port, BrowserHTTPS (firewall allow port)=$bh_port, ScannerRelayerPort=${sr_port:-0}"
+    print_info "Ports from configs.yaml: ManagementAPIsPort=$mgt_port, PublicDiscoveryPort=$pub_port, ScannerRelayerPort=${sr_port:-0}"
     if [ -z "$sr_port" ] || [ "$sr_port" = "null" ] || [ "$sr_port" = "0" ]; then
         print_warning "ScannerRelayerPort is not set — c3caller-scanner and c3caller-relayer require a dedicated port (typically 18081, distinct from PublicDiscoveryPort $pub_port). PublicDiscoveryPort no longer serves scanner governance GETs."
     elif [ "$sr_port" = "$pub_port" ]; then
         print_warning "ScannerRelayerPort equals PublicDiscoveryPort ($sr_port) — set distinct ports (e.g. PublicDiscoveryPort 18080, ScannerRelayerPort 18081) so scanner/relayer can bind separately."
     fi
-    print_info "BrowserLoopbackReadHTTP (SSH tunnel) binds 127.0.0.1 in the container — no WAN UFW rule for that port; access is via ssh -L to localhost."
+    print_info "Dashboard HostPort stays loopback-only (127.0.0.1); no WAN UFW rule is added for it."
     print_info "Narrow inbound to scanner/DAO/relayer CIDRs in production; see docs/internal/PROCESS_CONFIG_FIREWALL.md"
     if [ "$is_relay" = "true" ]; then
         print_info "Relay node: MQTT broker TLS typically uses 8883/tcp (docker-compose)."
@@ -6879,35 +6323,22 @@ apply_process_config_firewall() {
         fi
     }
 
-    apply_shadowsocks_ufw() {
-        local port="$1"
-        local note="$2"
-        apply_one_ufw "$port" "$note"
-        apply_one_ufw_udp "$port" "$note UDP"
-    }
-
     # With IPV6=yes in /etc/default/ufw (Ubuntu default), each "ufw allow <port>/tcp" adds IPv4 + IPv6 rules.
     print_info "UFW baseline uses dual-stack when IPv6 is enabled (see /etc/default/ufw). Add v6-only rules manually if needed."
 
-    # SSH first — avoid lockout if ufw is later enabled
-    apply_one_ufw 22 "ssh"
-    apply_one_ufw "$bh_port" "mpc-auth BrowserHTTPS"
-    apply_one_ufw "$pub_port" "mpc-auth PublicDiscovery"
-    local _na_fw _na_en _na_hp
-    if _na_fw=$(_firewall_read_continuumdao_node_app_listen "$config_file"); then
-        IFS='|' read -r _na_en _na_hp <<< "$_na_fw"
-        if [ "$_na_en" = "1" ] && [ -n "$_na_hp" ] && [ "$_na_hp" != "0" ]; then
-            if [ "$_na_hp" != "$bh_port" ] && [ "$_na_hp" != "$pub_port" ] && [ "$_na_hp" != "$mgt_port" ]; then
-                apply_one_ufw "$_na_hp" "continuumdao-node-app dashboard"
-            else
-                print_info "UFW: continuumdao-node-app HostPort ${_na_hp} matches an existing mpc-auth listener port — no duplicate rule."
-            fi
+    # SSH first — avoid lockout if ufw is later enabled. Do not reopen world 22 when an allowlist is saved.
+    if [[ -f /var/lib/mpc-auth-docker/ssh-access-state.json ]] && python3 -c 'import json,sys; d=json.load(open("/var/lib/mpc-auth-docker/ssh-access-state.json")); sys.exit(0 if d.get("enabled") else 1)' 2>/dev/null; then
+        print_info "UFW: SSH allowlist is enabled — not opening world 22/tcp"
+        if [[ -x /usr/local/libexec/mpc-auth/mpc-auth-ssh-access-apply.sh ]]; then
+            /usr/local/libexec/mpc-auth/mpc-auth-ssh-access-apply.sh --refresh || print_warning "Could not refresh SSH allowlist rules"
         fi
+    else
+        apply_one_ufw 22 "ssh"
     fi
+    apply_one_ufw "$pub_port" "mpc-auth PublicDiscovery"
     # ScannerRelayerPort: open unless same port already covered by another listener rule above.
-    # Include bh_port so we do not duplicate rules when BrowserHTTPS.Port == ScannerRelayerPort.
     if [ -n "$sr_port" ] && [ "$sr_port" != "0" ] && [ "$sr_port" != "null" ] \
-        && [ "$sr_port" != "$pub_port" ] && [ "$sr_port" != "$mgt_port" ] && [ "$sr_port" != "$bh_port" ]; then
+        && [ "$sr_port" != "$pub_port" ] && [ "$sr_port" != "$mgt_port" ]; then
         if command -v python3 >/dev/null 2>&1; then
             local _sr_sources _sr_line _applied_sr _rich
             _applied_sr=false
@@ -6935,12 +6366,10 @@ apply_process_config_firewall() {
                 done <<< "$_sr_sources"
             fi
             if [[ "$_applied_sr" != "true" ]]; then
-                print_warning "No inbound sources resolved from RelayerAPIURL / ScannerAPIURLs — opening ${sr_port}/tcp to ANY (not recommended). Set PreSigningVerification.RelayerAPIURL and ScannerAPIURLs."
-                apply_one_ufw "$sr_port" "mpc-auth ScannerRelayer (world — set RelayerAPIURL/ScannerAPIURLs)"
+                print_warning "No inbound sources resolved from RelayerAPIURL / ScannerAPIURLs — leaving ${sr_port}/tcp closed. Set PreSigningVerification.RelayerAPIURL and ScannerAPIURLs to source-scope this port."
             fi
         else
-            print_warning "python3 not found — cannot resolve RelayerAPIURL/ScannerAPIURLs; opening ${sr_port}/tcp to ANY."
-            apply_one_ufw "$sr_port" "mpc-auth ScannerRelayer"
+            print_warning "python3 not found — cannot resolve RelayerAPIURL/ScannerAPIURLs; leaving ${sr_port}/tcp closed."
         fi
     fi
     if [ "${UFW_OPEN_MANAGEMENT_PORT:-0}" = "1" ]; then
@@ -6965,15 +6394,8 @@ apply_process_config_firewall() {
         print_warning "Could not read WireGuard/Shadowsocks ports via ruamel.yaml — using VPN defaults (51820/8388 admin, 51830/8390/51832/8443 egress)"
     fi
     print_info "VPN ports from configs.yaml: admin WG UDP=${wg_admin_port}, admin SS TCP+UDP=${ss_admin_port}, egress WG UDP=${wg_egress_port}, egress SS TCP+UDP=${ss_egress_port}, egress WO UDP=${wo_egress_port}, egress U2 TCP=${u2_egress_port}"
-    print_info "Admin VPN (wg0): UFW for UDP ${wg_admin_port} and Shadowsocks ${ss_admin_port} is also applied when POST /vpn/setEnabled runs host automation."
-    apply_one_ufw_udp "$wg_egress_port" "Continuum peer egress WireGuard wg-egress"
-    apply_shadowsocks_ufw "$ss_egress_port" "Continuum peer egress Shadowsocks"
-    apply_one_ufw_udp "$wo_egress_port" "Continuum peer egress wg-obfuscator"
-    apply_one_ufw "$u2_egress_port" "Continuum peer egress udp2raw"
-    print_warning "Provider / cloud firewall (Contabo, Hetzner, AWS SG, etc.): allow inbound UDP ${wg_egress_port} for direct wg-egress."
-    print_warning "Provider firewall: when using Shadowsocks egress, also allow inbound TCP+UDP ${ss_egress_port}."
-    print_warning "Provider firewall: when using wg-obfuscator egress, also allow inbound UDP ${wo_egress_port}."
-    print_warning "Provider firewall: when using udp2raw egress, also allow inbound TCP ${u2_egress_port}."
+    print_info "Admin VPN (wg0): UFW for UDP ${wg_admin_port} and Shadowsocks ${ss_admin_port} is applied when POST /vpn/setEnabled runs host automation."
+    print_info "Peer egress VPN ports are not opened here. Enable scripts open only the active transport (WireGuard ${wg_egress_port}/udp, Shadowsocks ${ss_egress_port}, wg-obfuscator ${wo_egress_port}/udp, or udp2raw ${u2_egress_port}/tcp)."
     print_info "See systemd/README.md (WireGuard VPN — host firewall) and API_IMPLEMENTATION.md (peer egress VPN)."
 
     if [ "$fw_backend" = firewalld ]; then
@@ -7554,21 +6976,6 @@ main() {
                 export FORCE_REGENERATE_MQTT_CERTS
                 shift
                 ;;
-            --force-browser-https-certs)
-                FORCE_REGENERATE_BROWSER_HTTPS_CERTS=1
-                export FORCE_REGENERATE_BROWSER_HTTPS_CERTS
-                shift
-                ;;
-            --enable-loopback-http)
-                ENABLE_BROWSER_LOOPBACK_READ_HTTP=1
-                export ENABLE_BROWSER_LOOPBACK_READ_HTTP
-                shift
-                ;;
-            --disable-loopback-http)
-                ENABLE_BROWSER_LOOPBACK_READ_HTTP=0
-                export ENABLE_BROWSER_LOOPBACK_READ_HTTP
-                shift
-                ;;
             --no-systemd)
                 SKIP_SYSTEMD=true
                 shift
@@ -7612,7 +7019,7 @@ main() {
     fi
     
     echo "==========================================" >&2
-    echo "MPC config: Mosquitto (MQTT) + Browser HTTPS (web) validation and certificates" >&2
+    echo "MPC config: Mosquitto (MQTT) validation and certificates" >&2
     echo "==========================================" >&2
     echo "" >&2
     
@@ -7720,14 +7127,12 @@ main() {
     fi
 
     local _this_node_ip=""
-    _this_node_ip=$(get_browser_https_node_ip "$CONFIG_FILE") || true
+    _this_node_ip=$(get_this_node_ip_from_configs "$CONFIG_FILE") || true
     if [ -n "$_this_node_ip" ]; then
         configs_yaml_merge_wireguard_egress_endpoint_host "$CONFIG_FILE" "$_this_node_ip" || true
     else
         print_warning "Could not match this host to nodeAddresses — skipping WireGuardEgress.EndpointHost auto-set (set manually for peer egress client configs)"
     fi
-
-    prompt_browser_loopback_read_http
 
     configure_mqtt_broker "$CONFIG_FILE" "$IS_RELAY_NODE"
     install_progress_topic_if_registered set configure-node 55 2>/dev/null || true
@@ -7736,11 +7141,10 @@ main() {
     if [ "$SKIP_AGENT_LLM_CONFIG_PATH" = true ]; then
         _agent_llm_compose_enable=0
     fi
-    configure_docker_compose "$IS_RELAY_NODE" "$BROWSER_LOOPBACK_READ_HTTP_ENABLED" "$COMPOSE_APP_IMAGE_REF" "$CONFIG_FILE" "$_agent_llm_compose_enable"
+    configure_docker_compose "$IS_RELAY_NODE" "$COMPOSE_APP_IMAGE_REF" "$CONFIG_FILE" "$_agent_llm_compose_enable"
     install_progress_topic_if_registered set configure-node 70 2>/dev/null || true
 
-    setup_browser_https "$CONFIG_FILE"
-    apply_browser_loopback_read_http_config "$CONFIG_FILE" "$BROWSER_LOOPBACK_READ_HTTP_ENABLED"
+    strip_browser_https_config_keys "$CONFIG_FILE"
     install_progress_topic_if_registered set configure-node 80 2>/dev/null || true
 
     prompt_relayer_api_url_if_missing "$CONFIG_FILE" || exit 1
@@ -7774,7 +7178,7 @@ main() {
         echo "=========================================="
         echo ""
         print_info "This node is the first node in the MPC group and should run the MQTT broker."
-        print_info "The script validates configuration, sets up Browser HTTPS (webTLS) if applicable, then Mosquitto (MQTT TLS) certs on the relay if needed."
+        print_info "The script validates configuration, then generates Mosquitto (MQTT TLS) certs on the relay if needed."
         echo ""
         
         # Find and validate mosquitto.conf
@@ -7828,7 +7232,6 @@ main() {
                 else
                     echo ""
                     print_info "Keeping existing Mosquitto (MQTT TLS) files in $CERT_DIR (no overwrite)."
-                    print_info "Browser HTTPS (webTLS, port 8443) is separate and was already handled earlier in this run."
                     relay_mqtt_ca_copy_or_manual_instructions "$CONFIG_FILE"
                 fi
             else
@@ -7856,7 +7259,6 @@ main() {
             else
                 echo ""
                 print_info "Keeping existing Mosquitto (MQTT TLS) files in $CERT_DIR (no overwrite)."
-                print_info "Browser HTTPS (webTLS, port 8443) is separate and was already handled earlier in this run."
                 relay_mqtt_ca_copy_or_manual_instructions "$CONFIG_FILE"
             fi
         fi
@@ -7872,7 +7274,7 @@ main() {
         print_info "This node is a client in the MPC group and connects to the MQTT broker."
         print_info "Configuration validation has been completed."
         echo ""
-        print_info "Note: Mosquitto (MQTT TLS) CA is issued on the relay (first node). Browser HTTPS (webTLS) is generated per-node when you run this script."
+        print_info "Note: Mosquitto (MQTT TLS) CA is issued on the relay (first node)."
         print_info "Obtain the MQTT CA from the relay operator (relay runs process_config.sh; use --copy-certs there for SSH copy)."
         echo ""
         

@@ -61,7 +61,7 @@ git pull
 
 cp -a ~/agent_llm_config-backup/runtime/. agent_llm_config/
 sudo chown -R "$(whoami):$(id -gn)" agent_llm_config/ user_folder/
-sudo ./process_config.sh --enable-loopback-http --install-mpc-auth-systemd
+sudo ./process_config.sh --install-mpc-auth-systemd
 docker compose up -d --no-deps --force-recreate app
 ```
 

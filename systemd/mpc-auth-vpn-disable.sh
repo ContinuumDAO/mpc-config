@@ -69,6 +69,7 @@ if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: 
 	ufw delete allow "${LWO_PORT}/udp" 2>/dev/null || true
 	ufw delete allow "${U2_PORT}/tcp" 2>/dev/null || true
 	ufw --force delete allow in on wg0 >/dev/null 2>&1 || true
+	# Clean leftover management-from-VPN allow from older installs, plus DNS.
 	ufw delete allow from "${VPN_CIDR}" to any port "${MGMT_PORT}" proto tcp 2>/dev/null || true
 	ufw delete allow from "${VPN_CIDR}" to any port 53 proto udp 2>/dev/null || true
 	ufw delete allow from "${VPN_CIDR}" to any port 53 proto tcp 2>/dev/null || true

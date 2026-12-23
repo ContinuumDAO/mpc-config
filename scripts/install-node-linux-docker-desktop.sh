@@ -52,8 +52,6 @@ SKIP_CLONE=false
 DRY_RUN=false
 NO_START=false
 FORCE_FRESH_INSTALL=false
-FORCE_BROWSER=false
-ENABLE_LOOPBACK=true
 PROVISION_ARGS=()
 
 usage() {
@@ -75,8 +73,6 @@ Provision options (at least one management key required):
   -i, --ip ADDRESS            This node's public IPv4
   -p, --http-port PORT        nodeAddresses HTTP port (default 8081)
       --relay-host HOST       Relay placeholder (default 0.0.0.0)
-      --force-browser-certs   Pass --force-browser-https-certs to process_config.sh
-      --no-loopback           Disable browser loopback HTTP
 
 Install options:
       --repo-dir PATH         mpc-config root (default: ~/mpc-config)
@@ -334,12 +330,8 @@ while [[ $# -gt 0 ]]; do
             PROVISION_ARGS+=("$1" "$2")
             shift 2
             ;;
-        --force-browser-certs)
-            FORCE_BROWSER=true
-            shift
-            ;;
-        --no-loopback)
-            ENABLE_LOOPBACK=false
+        --force-browser-certs|--no-loopback)
+            warn "$1 is ignored (Browser HTTPS / loopback HTTP setup was removed)"
             shift
             ;;
         --repo-dir)
@@ -392,12 +384,6 @@ if [ "${#PROVISION_ARGS[@]}" -eq 0 ]; then
 fi
 
 PROVISION_ARGS+=(--install-systemd)
-if [ "$ENABLE_LOOPBACK" = false ]; then
-    PROVISION_ARGS+=(--no-loopback)
-fi
-if [ "$FORCE_BROWSER" = true ]; then
-    PROVISION_ARGS+=(--force-browser-certs)
-fi
 
 require_root
 require_supported_linux

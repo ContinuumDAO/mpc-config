@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh SSH session IPs for the Node page allowlist
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

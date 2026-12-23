@@ -82,7 +82,7 @@ Use **`/etc/systemd/system/`** for administrator-installed units. **`/etc/system
 | **`mpc-auth-telegram-ngrok-pending.path`** | Watches **`/var/lib/mpc-auth-docker/pending-telegram-ngrok.json`**; starts apply service when mpc-auth writes the file (after **`POST /telegramNgrok/setEnabled`**). |
 | **`mpc-auth-telegram-ngrok-pending.service`** | Oneshot: runs **`mpc-auth-apply-pending-telegram-ngrok.sh`** → **`mpc-auth-telegram-ngrok-enable.sh`** or **`mpc-auth-telegram-ngrok-disable.sh`** (Docker sidecar **`mpc-auth-telegram-ngrok`**). |
 | **`mpc-auth-wireguard-wg0.service`** | **`wg-quick up/down wg0`** — WireGuard server interface. |
-| **`mpc-auth-vpn-mgmt-proxy.service`** | Python proxy on **`10.8.0.1:8080`** → **`127.0.0.1:8080`**. Rewrites **`Host`** and sets **`X-Continuum-Vpn-Peer: 1`** so a tunnel peer cannot pass the localhost management gate. |
+| **`mpc-auth-vpn-mgmt-proxy.service`** | Retired. VPN enable no longer starts this proxy. Node attach stays on the SSH tunnel. |
 | **`mpc-auth-shadowsocks.service`** | **`ssserver`** for optional WireGuard transport obfuscation (**`/var/lib/mpc-auth-docker/shadowsocks/ssserver.json`**). |
 | **`mpc-auth-ddos-guard.service`** | Oneshot, **`WantedBy=docker.service`**. Rebuilds **`MPC-GUARD`** per-IP caps for the published TCP ports and SSH. See **Connection guard** below. |
 
@@ -96,18 +96,18 @@ Use **`/etc/systemd/system/`** for administrator-installed units. **`/etc/system
 
 On VPS hosts with **UFW active** and **Docker**, `ufw allow 51820/udp` alone is often **not enough**: handshake packets can reach **`eth0`** but WireGuard never completes (client shows **`0 B received`**). **`mpc-auth-vpn-enable.sh`** (via **`scripts/lib/mpc-auth-vpn-wg0-hooks.sh`**) therefore:
 
-1. Adds UFW allow rules for **`51820/udp`** (the handshake), **`8080/tcp` from the VPN CIDR** (the management proxy), and **DNS 53** from that CIDR. It does **not** add **`allow in on wg0`**. A blanket accept on the tunnel opened every host port to the peer.
-2. Inserts **`PostUp` / `PostDown`** **`iptables`** rules under **`[Interface]`** in **`/etc/wireguard/wg0.conf`** (must be **before** **`[Peer]`** — never append at EOF). Those rules accept management and DNS from the VPN CIDR only, delete any older **`INPUT -i wg0 -j ACCEPT`**, and drop **`wg0`** traffic forwarded into Docker.
+1. Opens only the active VPN transport. Direct mode allows **`51820/udp`**. Shadowsocks keeps public UDP **`51820`** dropped and opens only **`8388`**. Unused admin and egress transports are closed. DNS **53** from the VPN CIDR is allowed only when Blocky or dnsmasq is on. It does **not** add **`allow in on wg0`** or management **`8080`** from the VPN CIDR.
+2. Inserts **`PostUp` / `PostDown`** **`iptables`** rules under **`[Interface]`** in **`/etc/wireguard/wg0.conf`** (must be **before** **`[Peer]`** — never append at EOF). Those rules drop **`INPUT`** from **`wg0`** except DNS when the filter needs it, drop FORWARD/hairpin from **`wg0`** to this host's public addresses and published node ports, delete any older **`INPUT -i wg0 -j ACCEPT`**, and drop **`wg0`** traffic forwarded into Docker. Admin VPN is full tunnel only (`AllowedIPs = 0.0.0.0/0`) with host NAT on **`wg0`**.
 
 **Provider firewall:** many VPS panels (Contabo, etc.) also filter **inbound UDP 51820** before traffic hits the VM. Open that in the provider panel if tcpdump on the host shows **no** packets on **`51820`**.
 
 **Multi-node groups:** **`GET /vpn/status`** **`endpointHost`** and downloaded client configs use **this node's** public IP (KeyList index + egress IP match in **`nodeAddresses`**), not the relay's first entry. Optional override: **`WireGuard.EndpointHost`** in **`configs.yaml`** (mpc-auth).
 
-**Peer egress (`wg-egress`) — UFW:** like admin **`wg0`**, `ufw status` can list **`51830/udp ALLOW`** while **`ufw-user-input`** has no live rule (especially when UFW was disabled but stale UFW iptables chains remain). **`mpc-auth-vpn-egress-enable.sh`** calls **`mpc_auth_vpn_egress_ensure_ufw_listen_port`**: re-enables UFW when needed, reloads, verifies **`ufw-user-input`**, and inserts **`PostUp`** **`iptables -I INPUT`** accepts on **`wg-egress.conf`** when UFW is active.
+**Peer egress (`wg-egress`) — UFW:** like admin **`wg0`**, `ufw status` can list **`51830/udp ALLOW`** while **`ufw-user-input`** has no live rule (especially when UFW was disabled but stale UFW iptables chains remain). **`mpc-auth-vpn-egress-enable.sh`** calls **`mpc_auth_vpn_egress_ensure_ufw_listen_port`**: re-enables UFW when needed, reloads, verifies **`ufw-user-input`**, and opens only the active egress transport. It does **not** add **`allow in on wg-egress`**. Egress peers keep WAN exit only. Host access from **`wg-egress`** is DNS-only when the filter needs it, plus the same Docker/host drop used for **`wg0`**.
 
 **Peer egress (`wg-egress`):** **`GET /vpn/egress/status`** on **ManagementAPIsPort** (**8080**) — localhost only; read-only for the local node app. **`GET /vpn/egress/availableExits`** discovers peer exits via **MQTT** (`VpnEgressStatusRequest` / `VpnEgressStatusReply` on the group relay), using **`KeyList`** pubkeys from **`configs.yaml`** — not HTTP to peer **8080** or PublicDiscoveryPort. **Client config issuance** uses the **MQTT relay** (existing **8883** broker path): consumer **`POST /vpn/egress/requestClientConfig`** on **:8080** (localhost) → **`VpnEgressIssueRequest`** → egress → **`VpnEgressIssueReply`**. **`POST /vpn/egress/issueClientConfig`** remains on management **:8080** (loopback / signed debug only). **`WireGuardEgress.EndpointHost`** in **`configs.yaml`** (auto-set by **`process_config.sh`**) supplies the WireGuard **`Endpoint`** in issued client configs.
 
-**Operator flow (no SSH after install):** MPA **VPN Panel** → **`POST /vpn/setEnabled`** → host applies **`wg0`** + mgmt proxy → download client **`.conf`** → **`wg-quick up`** on the workstation. Verify with **`curl http://10.8.0.1:8080/health`** over the tunnel (ping is optional).
+**Operator flow:** MPA **VPN Panel** → **`POST /vpn/setEnabled`** → host applies full-tunnel **`wg0`** → download client **`.conf`** → **`wg-quick up`** on the workstation. Node attach stays on the SSH tunnel. The VPN does not expose the management API.
 
 **Do not** edit **`PostUp`** manually at the bottom of **`wg0.conf`**. Re-enable VPN from the panel (or run **`mpc-auth-vpn-enable.sh`**) after **`git pull`** so hooks are regenerated.
 
@@ -120,7 +120,6 @@ The chain returns immediately for **`lo`**, **`docker0`**, **`br-+`**, **`wg0`**
 Per source address, only the excess is dropped:
 
 - **22** SSH (`INPUT`, `NEW`, WAN only): 10 concurrent, 10 new/minute, burst 10
-- **3333** dashboard and **8443** Browser HTTPS: 80 concurrent, 30 new/second, burst 60
 - **18080** discovery: 40 concurrent, 20 new/second, burst 40
 - **8883** MQTT TLS: 16 concurrent, 2 new/second, burst 8
 - **18081** scanner/relayer: the same cap as discovery when it is world-open. When **`RelayerAPIURL`** / **`ScannerAPIURLs`** resolve, other WAN sources are dropped. That is the UFW scope Docker was ignoring.
@@ -174,7 +173,7 @@ For production upgrades, call **`POST /updateMpcAuth`** (while draining) with th
 
 ### Via `process_config.sh` (optional)
 
-After MQTT/Browser HTTPS steps complete, **`./process_config.sh`** may offer (**[Y/n]**, default **Yes**):
+After MQTT certificate steps complete, **`./process_config.sh`** may offer (**[Y/n]**, default **Yes**):
 
 - **Fresh host:** install units + **`/etc/default/mpc-auth-docker`** via **`systemd/install-mpc-auth-docker-systemd.sh`** (requires **`sudo`**).
 - **Already installed:** re-copy scripts + **`*.service`** with **`--no-env`** (keeps **`/etc/default`**) then **`daemon-reload`**, **[Y/n]** default **Yes**.

@@ -15,8 +15,6 @@ fail() {
 cat >"${tmp}/configs.yaml" <<'EOF'
 PublicDiscoveryPort: 18080
 ScannerRelayerPort: 18081
-BrowserHTTPS:
-  Port: 8443
 ContinuumdaoNodeApp:
   Enabled: true
   HostPort: 3333
@@ -62,9 +60,8 @@ assert_not "$out" "--dport 8388"
 assert_not "$out" "--dport 9001"
 
 # Under the cap, a normal connection does not match connlimit-above or hashlimit-above.
-assert_in "$out" "-p tcp --dport 8443 -m connlimit --connlimit-above 80 --connlimit-mask 32 -j DROP"
-assert_in "$out" "-p tcp --dport 8443 -m conntrack --ctstate NEW -m hashlimit --hashlimit-above 30/sec --hashlimit-burst 60"
-assert_in "$out" "-p tcp --dport 3333 -m connlimit --connlimit-above 80"
+assert_not "$out" "--dport 8443"
+assert_not "$out" "--dport 3333"
 assert_in "$out" "-p tcp --dport 18080 -m connlimit --connlimit-above 40"
 assert_in "$out" "-p tcp --dport 8883 -m connlimit --connlimit-above 16"
 assert_in "$out" "-p tcp --dport 18081 -s 203.0.113.50 -m connlimit --connlimit-above 40"
@@ -72,11 +69,6 @@ assert_in "$out" "-p tcp --dport 18081 -s 198.51.100.20 -j RETURN"
 allow_line="$(printf '%s\n' "$out" | grep -n -F -- '-p tcp --dport 18081 -s 203.0.113.50 -j RETURN' | head -1 | cut -d: -f1)"
 deny_line="$(printf '%s\n' "$out" | grep -n -F -- '-p tcp --dport 18081 -j DROP' | head -1 | cut -d: -f1)"
 [[ -n "$allow_line" && -n "$deny_line" && "$allow_line" -lt "$deny_line" ]] || fail "scanner allow RETURN is not before the world DROP"
-
-# 8443 has no unconditional drop (only the cap matches).
-if printf '%s\n' "$out" | grep -E -- '-p tcp --dport 8443 -j DROP$' >/dev/null; then
-	fail "8443 has an unconditional DROP"
-fi
 
 assert_in "$out" "iptables -A MPC-GUARD-IN -p tcp --dport 22 -m conntrack --ctstate NEW -i eth0 -m connlimit --connlimit-above 10"
 assert_in "$out" "iptables -I INPUT 1 -j MPC-GUARD-IN"
@@ -89,7 +81,8 @@ assert_not "$out" "[recidive]"
 
 plan="$(MPC_AUTH_DDOS_WAN_IF=eth0 "$guard" --config "${tmp}/configs.yaml" --print-plan 2>"${tmp}/plan.err")"
 assert_in "$plan" "WAN=eth0"
-assert_in "$plan" "CAP=8443 80 30/sec 60"
+assert_not "$plan" "CAP=8443"
+assert_not "$plan" "CAP=3333"
 assert_in "$plan" "CAP=8883 16 2/sec 8"
 assert_in "$plan" "SCANCAP=18081 40 20/sec 40 203.0.113.50"
 assert_in "$plan" "SCANDROP=18081"
@@ -121,7 +114,7 @@ if printf '%s\n' "$u2" | grep -F -q -- '--dport 8443'; then
 fi
 grep -F -q "udp2raw egress is active on TCP 8443" "${tmp}/u2err" || fail "missing udp2raw skip note"
 assert_in "$u2" "--dport 18080"
-assert_in "$u2" "--dport 3333"
+assert_not "$u2" "--dport 3333"
 
 # firewalld is refused without installing rules.
 cat >"${tmp}/bin/systemctl" <<'EOF'

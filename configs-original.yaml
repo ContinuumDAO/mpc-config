@@ -187,7 +187,7 @@ ManagementAPIsPort: 8080
 # Note: Compose defaults to continuumdao/mpc-auth:latest — GET /version still returns Data.version as the application semver (e.g. v1.1)
 # baked into that image at build time, which is not the Docker tag string.
 # Optional: single CORS allow list for management HTTP only (same port as ManagementAPIsPort). Empty = permissive default.
-# Separate from BrowserHTTPS.AllowedOrigins (8443). Relayer/scanner/agents do not use CORS.
+# Relayer/scanner/agents do not use CORS.
 # Example:
 # ManagementAllowedOrigins:
 #   - "http://127.0.0.1:3000"
@@ -218,8 +218,8 @@ ScannerAPIURLs:
 # -----------------------------------------------------------------------------
 # ContinuumDAO node dashboard (continuumdao/continuumdao-node-app)
 # Managed by process_config.sh: merged into docker-compose.yml (service "dashboard").
-# DEFAULT_NODE_DISCOVERY_PORT, BROWSER_HTTPS_PORT, and MANAGEMENT_API_PORT in the container are set from
-# PublicDiscoveryPort, BrowserHTTPS.Port (0 → 8443), and ManagementAPIsPort in this file.
+# DEFAULT_NODE_DISCOVERY_PORT and MANAGEMENT_API_PORT in the container are set from
+# PublicDiscoveryPort and ManagementAPIsPort in this file.
 # Set Enabled: false for headless nodes with no local web UI.
 # -----------------------------------------------------------------------------
 ContinuumdaoNodeApp:
@@ -480,31 +480,4 @@ MPCGroups:
     #   - "tls://mosquitto:8883" (TLS, Docker service name)
     #   - "tcp://192.168.1.100:1883" (unencrypted - testing only, not recommended)
     mqttBroker: ""  # Leave empty to auto-derive from first node (ssl://<first-node-ip>:8883 with TLS)
-
-# -----------------------------------------------------------------------------
-# Browser HTTPS (TLS 1.3) — optional browser-facing API (JWT on GET; POST still uses management signatures).
-# Distinct from ManagementAPIsPort (:8080) and from MQTT TLS. CORS uses AllowedOrigins here only.
-# Run process_config.sh (mpc-auth: console/process_config.sh; mpc-config: ./process_config.sh at repo root)
-# to generate web TLS certs under webTLS/ and merge Port, cert paths, JWKSURL, etc. Port 0 = disabled until then.
-# ContinuumDAO RS256 JWT: set JWKSURL to the public issuer JWKS — not Railway private DNS (*.railway.internal).
-# Pattern A — standalone issuer: "https://continuumdao-jwks-service-production.up.railway.app/.well-known/jwks.json"
-# Pattern B — DAO app mints JWTs: JWKSURL "https://mpa.continuumdao.org/api/node-read/jwks", ExpectedIssuer matches DAO app URL.
-# -----------------------------------------------------------------------------
-BrowserHTTPS:
-  Port: 0
-  CertFile: ""
-  KeyFile: ""
-  AllowedOrigins: []
-  JWKSURL: ""
-  ExpectedAudience: ""
-  ExpectedIssuer: ""
-  EnforceNodeIPClaim: false
-
-# Optional: plain HTTP on 127.0.0.1 only — same read-JWT API as BrowserHTTPS (no TLS in browser; SSH tunnel + http://127.0.0.1).
-# Requires BrowserHTTPS enabled (shared JWKS). Set Port > 0 and map the same port in docker-compose (127.0.0.1 only).
-# When EnforceNodeIPClaim is true and the browser uses http://127.0.0.1, set NodeIPForJWTMatch to this node's public IP
-# so JWT node_ip matches; or mint JWT with node_ip 127.0.0.1 and leave NodeIPForJWTMatch empty.
-BrowserLoopbackReadHTTP:
-  Port: 0
-  NodeIPForJWTMatch: ""
 

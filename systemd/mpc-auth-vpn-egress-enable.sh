@@ -102,7 +102,8 @@ mkdir -p "$WG_HOST_DIR"
 chmod 0700 "$WG_HOST_DIR"
 install -m 0600 "${WG_SRC_DIR}/wg-egress.conf" "${WG_HOST_DIR}/wg-egress.conf"
 
-mpc_auth_vpn_egress_prepare_wg_conf "${WG_HOST_DIR}/wg-egress.conf" "$VPN_CIDR" "$LISTEN_PORT" "$OBFUSCATION" "$TRANSPORT_PORT"
+export MPC_AUTH_VPN_DNS_FILTER="${MPC_AUTH_VPN_DNS_FILTER:-none}"
+mpc_auth_vpn_egress_prepare_wg_conf "${WG_HOST_DIR}/wg-egress.conf" "$VPN_CIDR" "$LISTEN_PORT" "$OBFUSCATION" "$TRANSPORT_PORT" "$MPC_AUTH_VPN_DNS_FILTER"
 
 if ! mpc_auth_vpn_egress_ensure_ufw_listen_port "$LISTEN_PORT" "$OBFUSCATION" "$TRANSPORT_PORT"; then
 	echo "mpc-auth-vpn-egress-enable: UFW/firewall check failed for peer egress (see above)" >&2

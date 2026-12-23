@@ -57,7 +57,10 @@ mpc_auth_vpn_egress_ensure_ufw_listen_port() {
 		ufw allow "${listen_port}/udp" comment 'Continuum wg-egress' || true
 		;;
 	esac
-	ufw allow in on wg-egress comment 'Continuum wg-egress' || true
+	local _i
+	for _i in 1 2 3 4; do
+		ufw --force delete allow in on wg-egress >/dev/null 2>&1 || true
+	done
 	ufw reload || true
 
 	local verify_proto="udp"
@@ -137,13 +140,39 @@ for i, peer in enumerate(peers, start=1):
 PY
 }
 
-# mpc_auth_vpn_egress_prepare_wg_conf WG_EGRESS_CONF VPN_CIDR LISTEN_PORT [OBFUSCATION] [TRANSPORT_PORT]
+# mpc_auth_vpn_egress_close_unused_transports OBFUSCATION LISTEN_PORT TRANSPORT_PORT
+mpc_auth_vpn_egress_close_unused_transports() {
+	local obfuscation="${1:-none}"
+	local listen_port="${2:-51830}"
+	local ss_port="${MPC_AUTH_SHADOWSOCKS_EGRESS_LISTEN_PORT:-8390}"
+	local wo_port="${MPC_AUTH_WG_OBFUSCATOR_EGRESS_LISTEN_PORT:-51832}"
+	local u2_port="${MPC_AUTH_UDP2RAW_EGRESS_LISTEN_PORT:-8443}"
+	if ! mpc_auth_vpn_ufw_active; then
+		return 0
+	fi
+	if [[ "$obfuscation" != "none" ]]; then
+		ufw delete allow "${listen_port}/udp" 2>/dev/null || true
+	fi
+	if [[ "$obfuscation" != "shadowsocks" ]]; then
+		ufw delete allow "${ss_port}/tcp" 2>/dev/null || true
+		ufw delete allow "${ss_port}/udp" 2>/dev/null || true
+	fi
+	if [[ "$obfuscation" != "wg_obfuscator" ]]; then
+		ufw delete allow "${wo_port}/udp" 2>/dev/null || true
+	fi
+	if [[ "$obfuscation" != "udp2raw" ]]; then
+		ufw delete allow "${u2_port}/tcp" 2>/dev/null || true
+	fi
+}
+
+# mpc_auth_vpn_egress_prepare_wg_conf WG_EGRESS_CONF VPN_CIDR LISTEN_PORT [OBFUSCATION] [TRANSPORT_PORT] [DNS_FILTER]
 mpc_auth_vpn_egress_prepare_wg_conf() {
 	local wg_conf="$1"
 	local vpn_cidr="${2:-10.9.0.0/24}"
 	local listen_port="${3:-51830}"
 	local obfuscation="${4:-none}"
 	local transport_port="${5:-8390}"
+	local dns_filter="${6:-${MPC_AUTH_VPN_DNS_FILTER:-none}}"
 
 	local default_if
 	default_if="$(ip -4 route show default 2>/dev/null | awk '{print $5; exit}')"
@@ -159,6 +188,12 @@ mpc_auth_vpn_egress_prepare_wg_conf() {
 	post_down_parts+=("iptables -D FORWARD -i wg-egress -o ${default_if} -j ACCEPT || true")
 	post_down_parts+=("iptables -D FORWARD -i ${default_if} -o wg-egress -m state --state RELATED,ESTABLISHED -j ACCEPT || true")
 	post_down_parts+=("iptables -t nat -D POSTROUTING -s ${vpn_cidr} -o ${default_if} -j MASQUERADE || true")
+	if mpc_auth_vpn_ufw_active; then
+		post_up_parts+=("ufw route allow in on wg-egress out on ${default_if} || true")
+		post_up_parts+=("ufw route allow in on ${default_if} out on wg-egress || true")
+		post_down_parts+=("ufw route delete allow in on wg-egress out on ${default_if} || true")
+		post_down_parts+=("ufw route delete allow in on ${default_if} out on wg-egress || true")
+	fi
 
 	case "$obfuscation" in
 	shadowsocks | wg_obfuscator | lwo | udp2raw)
@@ -169,17 +204,30 @@ mpc_auth_vpn_egress_prepare_wg_conf() {
 
 	post_up_parts+=("/usr/local/libexec/mpc-auth/mpc-auth-vpn-dns-filter.sh || true")
 
+	post_up_parts+=("while iptables -D DOCKER-USER -i wg-egress -o ${default_if} -j RETURN 2>/dev/null; do :; done || true")
+	post_up_parts+=("while iptables -D DOCKER-USER -i wg-egress -j DROP 2>/dev/null; do :; done || true")
+	post_up_parts+=("iptables -I DOCKER-USER -i wg-egress -j DROP || true")
+	post_up_parts+=("iptables -I DOCKER-USER -i wg-egress -o ${default_if} -j RETURN || true")
+	post_down_parts+=("iptables -D DOCKER-USER -i wg-egress -o ${default_if} -j RETURN || true")
+	post_down_parts+=("iptables -D DOCKER-USER -i wg-egress -j DROP || true")
+
+	mpc_auth_vpn_append_iface_isolation wg-egress "$vpn_cidr" "$dns_filter" 8080
+
 	if mpc_auth_vpn_ufw_active; then
+		mpc_auth_vpn_egress_close_unused_transports "$obfuscation" "$listen_port" "$transport_port"
+		if mpc_auth_vpn_dns_filter_needed "$dns_filter"; then
+			ufw allow from "${vpn_cidr}" to any port 53 proto udp comment 'Continuum egress VPN DNS' || true
+			ufw allow from "${vpn_cidr}" to any port 53 proto tcp comment 'Continuum egress VPN DNS' || true
+		else
+			ufw delete allow from "${vpn_cidr}" to any port 53 proto udp 2>/dev/null || true
+			ufw delete allow from "${vpn_cidr}" to any port 53 proto tcp 2>/dev/null || true
+		fi
 		case "$obfuscation" in
 		shadowsocks | wg_obfuscator | lwo | udp2raw)
-			post_up_parts+=("iptables -I INPUT -i wg-egress -j ACCEPT")
-			post_down_parts+=("iptables -D INPUT -i wg-egress -j ACCEPT || true")
 			;;
 		*)
-			post_up_parts+=("iptables -I INPUT -p udp --dport ${listen_port} -j ACCEPT")
-			post_up_parts+=("iptables -I INPUT -i wg-egress -j ACCEPT")
+			post_up_parts+=("iptables -C INPUT -p udp --dport ${listen_port} -j ACCEPT 2>/dev/null || iptables -I INPUT -p udp --dport ${listen_port} -j ACCEPT")
 			post_down_parts+=("iptables -D INPUT -p udp --dport ${listen_port} -j ACCEPT || true")
-			post_down_parts+=("iptables -D INPUT -i wg-egress -j ACCEPT || true")
 			;;
 		esac
 	fi
