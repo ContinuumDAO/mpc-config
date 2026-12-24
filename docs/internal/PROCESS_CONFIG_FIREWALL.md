@@ -1,10 +1,10 @@
 # Host firewall and `process_config.sh`
 
-By default, **`process_config.sh`** runs a **baseline `ufw`** step (when **`ufw`** is installed) so new nodes are not left wide open. This document summarizes behavior; exact ports come from **`configs.yaml`**.
+By default, **`process_config.sh`** reconciles the host **`ufw`** rules (when **`ufw`** is installed) to the current node role and **`configs.yaml`**. It removes stale Continuum allows from earlier installs, then adds the current baseline. Exact ports come from **`configs.yaml`**.
 
 ## Skipping the step
 
-- **`--no-firewall`**: skips all **`ufw allow`** logic. The script warns that this is a poor choice for production or financial MPC nodes—you should still configure **ufw**, **nftables**, or **cloud security groups** yourself.
+- **`--no-firewall`**: skips all **`ufw`** reconcile and allow logic. The script warns that this is a poor choice for production or financial MPC nodes—you should still configure **ufw**, **nftables**, or **cloud security groups** yourself.
 
 ## Ports and rules (typical defaults)
 
@@ -12,12 +12,12 @@ Read from **`configs.yaml`** where noted:
 
 | Purpose | Default / source | Notes |
 |--------|------------------|--------|
-| SSH | **22/tcp** | Added first to reduce lockout risk if you later **`ufw enable`**. |
-| Browser HTTPS | **`BrowserHTTPS.Port`** or **8443** | Public browser API (TLS). |
+| SSH | **22/tcp** | Added first to reduce lockout risk if you later **`ufw enable`**. World-open SSH is removed when the Node-page SSH allowlist is enabled. |
 | Public discovery | **`PublicDiscoveryPort`** (often **18080**) | Discovery HTTP. |
-| Scanner / relayer | **`ScannerRelayerPort`** (e.g. **18081**) when non-zero | Prefer **scoped** rules (see below). |
-| Management API | **`ManagementAPIsPort`** (export as **`MANAGEMENT_PORT`**) | **Not** opened in **`ufw`** unless **`UFW_OPEN_MANAGEMENT_PORT=1`** — see next section. |
-| MQTT TLS (relay only) | **8883/tcp** | When the node is the **relay** (`docker-compose` MQTT). |
+| Scanner / relayer | **`ScannerRelayerPort`** (e.g. **18081**) when non-zero | **Scoped** rules only (see below). World-open or outdated scanner sources are removed. |
+| Management API | **`ManagementAPIsPort`** (export as **`MANAGEMENT_PORT`**) | **Not** opened in **`ufw`** unless **`UFW_OPEN_MANAGEMENT_PORT=1`**. A leftover public allow is removed. |
+| MQTT TLS (relay only) | **8883/tcp** | Opened only when the node is the **relay**. A leftover client-node allow is removed. |
+| Dashboard / Browser HTTPS / MCP | **3333**, **8443**, **8446** | Not opened. Leftover public allows are removed. **8443** stays only if udp2raw egress is the active transport. |
 
 ## Management API port
 
@@ -36,7 +36,7 @@ When **`ScannerRelayerPort`** is set and distinct from other listeners, the scri
 - **`PreSigningVerification.RelayerAPIURL`**
 - **`ScannerAPIURLs`** (and defaults when the list is empty)
 
-For each resolved source it runs **`ufw allow from <ip-or-cidr> to any port <ScannerRelayerPort>`**. If **no** sources resolve (or **`python3`** is missing for resolution), the script may open the scanner/relayer port **to the world** and print a **warning**—fix **`RelayerAPIURL`** / **`ScannerAPIURLs`** or tighten rules manually.
+For each resolved source it runs **`ufw allow from <ip-or-cidr> to any port <ScannerRelayerPort>`**. World-open scanner rules and sources that are no longer configured are deleted first. If **no** sources resolve (or **`python3`** is missing for resolution), the script leaves the scanner/relayer port **closed** and prints a **warning**—fix **`RelayerAPIURL`** / **`ScannerAPIURLs`**.
 
 That **`python3`** is whatever is on the **host PATH** for **`process_config.sh`**’s helper logic—not **`$MPA_PATH/.venv/bin/python`** (the MPA signing/agent venv; see **[`docs/skill/SKILL.md`](../skill/SKILL.md)** **Python dependencies**).
 
@@ -67,4 +67,4 @@ After the usual **`process_config.sh`** UFW allow rules are applied (unless **`-
 ## See also
 
 - **`./process_config.sh --help`** — **Host firewall** subsection.
-- **`configs.yaml`** — **`ManagementAPIsPort`**, **`PublicDiscoveryPort`**, **`BrowserHTTPS`**, **`ScannerRelayerPort`**, **`PreSigningVerification`**, **`ScannerAPIURLs`**.
+- **`configs.yaml`** — **`ManagementAPIsPort`**, **`PublicDiscoveryPort`**, **`ScannerRelayerPort`**, **`PreSigningVerification`**, **`ScannerAPIURLs`**.

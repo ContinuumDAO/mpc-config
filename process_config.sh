@@ -5684,7 +5684,7 @@ show_process_config_help() {
     echo "Arguments:"
     echo "  --copy-certs      On the relay: after MQTT certs are generated, copy the CA to clients over SSH"
     echo "  --no-copy-certs   Do not copy via SSH (default); kept for explicit use / backward compatibility"
-    echo "  --no-firewall     Skip the default host firewall step (ufw allow rules). Not recommended for production."
+    echo "  --no-firewall     Skip the default host firewall step (ufw reconcile/allow rules). Not recommended for production."
     echo "  --force-mqtt-certs              Prompt to overwrite existing mosquitto/config/certs/* (default: leave existing files)"
     echo "  --no-systemd                    Skip optional mpc-auth Docker systemd installer prompts (after firewall; before Relayer check — see mpc-config/systemd/README.md)."
     echo "  --no-agent-llm-config-path      Do not set AgentLlmConfigDir in configs.yaml, agent_llm_config bind-mount, or MPC_AUTH_AGENT_LLM_CONFIG_FILE in docker-compose.yml."
@@ -5757,10 +5757,10 @@ show_process_config_help() {
     echo "      in configs.yaml (obtain from the DAO)."
     echo ""
     echo "Host firewall:"
-    echo "  By default this script runs a host firewall step (ufw when available), which requires sudo for ufw status/rules."
-    echo "  Rules: allow SSH (22),"
-    echo "  PublicDiscoveryPort (18080, minimal discovery only), ScannerRelayerPort (18081 — required for scanner/relayer, distinct from 18080),"
-    echo "  ManagementAPIsPort (8080), relay MQTT (8883). ScannerRelayerPort uses *scoped* UFW rules when"
+    echo "  By default this script reconciles host firewall rules (ufw when available), which requires sudo for ufw status/rules."
+    echo "  It removes stale Continuum allows left from earlier installs, then applies the current baseline:"
+    echo "  SSH (22), PublicDiscoveryPort (18080, minimal discovery only), ScannerRelayerPort (18081 — required for scanner/relayer, distinct from 18080),"
+    echo "  and relay MQTT (8883) only on the relay node. ScannerRelayerPort uses *scoped* UFW rules when"
     echo "  PreSigningVerification.RelayerAPIURL and/or ScannerAPIURLs resolve to IPv4 (see configs.yaml)."
     echo "  ManagementAPIsPort is not opened in UFW by default; set UFW_OPEN_MANAGEMENT_PORT=1 if peers/operators need inbound HTTP to the management API."
     echo "  Dashboard HostPort (default 3333) stays loopback-only (compose binds 127.0.0.1) and is not opened in UFW."
@@ -6236,9 +6236,12 @@ apply_process_config_firewall() {
         print_warning "ScannerRelayerPort equals PublicDiscoveryPort ($sr_port) — set distinct ports (e.g. PublicDiscoveryPort 18080, ScannerRelayerPort 18081) so scanner/relayer can bind separately."
     fi
     print_info "Dashboard HostPort stays loopback-only (127.0.0.1); no WAN UFW rule is added for it."
+    print_info "UFW is reconciled to the current node role and configs.yaml; stale Continuum allows are removed."
     print_info "Narrow inbound to scanner/DAO/relayer CIDRs in production; see docs/internal/PROCESS_CONFIG_FIREWALL.md"
     if [ "$is_relay" = "true" ]; then
         print_info "Relay node: MQTT broker TLS typically uses 8883/tcp (docker-compose)."
+    else
+        print_info "Client node: MQTT 8883 stays closed here; this node connects out to the relay broker."
     fi
 
     if [ "$fw_backend" = firewalld ]; then
@@ -6325,6 +6328,53 @@ apply_process_config_firewall() {
 
     # With IPV6=yes in /etc/default/ufw (Ubuntu default), each "ufw allow <port>/tcp" adds IPv4 + IPv6 rules.
     print_info "UFW baseline uses dual-stack when IPv6 is enabled (see /etc/default/ufw). Add v6-only rules manually if needed."
+
+    if [ "$fw_backend" != firewalld ]; then
+        local _reconcile_py="${REPO_ROOT}/scripts/lib/mpc-auth-ufw-reconcile.py"
+        local _sr_reconcile_sources=""
+        local _vpn_reconcile=""
+        local _wg_admin=51820 _ss_admin=8388 _wg_egress=51830 _ss_egress=8390 _wo_egress=51832 _u2_egress=8443
+        if [ ! -f "$_reconcile_py" ]; then
+            print_error "UFW reconcile helper missing: $_reconcile_py"
+            exit 1
+        fi
+        if command -v python3 >/dev/null 2>&1; then
+            _sr_reconcile_sources=$(_firewall_collect_scanner_relayer_sources "$config_file" 2>/dev/null || true)
+        fi
+        if _vpn_reconcile=$(_firewall_read_vpn_ports_from_configs_yaml "$config_file" 2>/dev/null) && [ -n "$_vpn_reconcile" ]; then
+            IFS='|' read -r _wg_admin _ss_admin _wg_egress _ss_egress _wo_egress _u2_egress <<< "$_vpn_reconcile"
+        fi
+        local _reconcile_args=(
+            --apply
+            --mgt-port "$mgt_port"
+            --pub-port "$pub_port"
+            --sr-port "${sr_port:-0}"
+            --wg-admin "$_wg_admin"
+            --ss-admin "$_ss_admin"
+            --wg-egress "$_wg_egress"
+            --ss-egress "$_ss_egress"
+            --wo-egress "$_wo_egress"
+            --u2-egress "$_u2_egress"
+        )
+        if [ "$is_relay" = "true" ]; then
+            _reconcile_args+=(--is-relay)
+        fi
+        if [ "${UFW_OPEN_MANAGEMENT_PORT:-0}" = "1" ]; then
+            _reconcile_args+=(--open-management)
+        fi
+        if [[ -n "${_sr_reconcile_sources//[[:space:]]/}" ]]; then
+            local _sr_src
+            while IFS= read -r _sr_src || [[ -n "${_sr_src:-}" ]]; do
+                [[ -z "${_sr_src//[[:space:]]/}" ]] && continue
+                _reconcile_args+=(--scanner-source "$_sr_src")
+            done <<< "$_sr_reconcile_sources"
+        fi
+        print_info "Reconciling UFW to the current Continuum baseline before adding required allows."
+        if ! python3 "$_reconcile_py" "${_reconcile_args[@]}"; then
+            print_error "UFW reconcile failed."
+            exit 1
+        fi
+    fi
 
     # SSH first — avoid lockout if ufw is later enabled. Do not reopen world 22 when an allowlist is saved.
     if [[ -f /var/lib/mpc-auth-docker/ssh-access-state.json ]] && python3 -c 'import json,sys; d=json.load(open("/var/lib/mpc-auth-docker/ssh-access-state.json")); sys.exit(0 if d.get("enabled") else 1)' 2>/dev/null; then
@@ -6416,7 +6466,7 @@ apply_process_config_firewall() {
 
     _apply_loopback_mongodb_owner_firewall_via_ufw_after_rules "$skip_firewall"
 
-    print_info "UFW rules added (or already present). UFW status:"
+    print_info "UFW rules reconciled to the current baseline. UFW status:"
     sudo ufw status numbered 2>/dev/null || true
 
     ufw_full=$(sudo ufw status 2>&1) || {
