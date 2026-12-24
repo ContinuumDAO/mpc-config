@@ -302,7 +302,16 @@ for port in sorted(caps):
     lines.append("CAP=%s %s %s %s" % (port, above, rate, burst))
 
 scan_shared = sr in caps or sr in skip or sr == 22
-if sr and 0 < sr <= 65535 and sr not in skip and not scan_shared:
+# Compose still publishes 18081 even when ScannerRelayerPort is 0, so the
+# inactive default must drop that Docker path instead of leaving it unguarded.
+published_sr = 18081
+if not sr:
+    if published_sr != pub and published_sr not in skip and published_sr not in caps:
+        sys.stderr.write(
+            "mpc-auth-ddos-guard: ScannerRelayerPort is inactive — TCP %s stays closed\n" % published_sr
+        )
+        lines.append("SCANDROP=%s" % published_sr)
+elif 0 < sr <= 65535 and sr not in skip and not scan_shared:
     if scan_sources:
         above, rate, burst = limits["disc"]
         for src in scan_sources:
