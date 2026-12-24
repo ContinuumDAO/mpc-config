@@ -14,7 +14,7 @@ Read from **`configs.yaml`** where noted:
 |--------|------------------|--------|
 | SSH | **22/tcp** | Added first to reduce lockout risk if you later **`ufw enable`**. World-open SSH is removed when the Node-page SSH allowlist is enabled. |
 | Public discovery | **`PublicDiscoveryPort`** (often **18080**) | Discovery HTTP. |
-| Scanner / relayer | **`ScannerRelayerPort`** (e.g. **18081**) when non-zero | **Scoped** rules only (see below). World-open or outdated scanner sources are removed. |
+| Scanner / relayer | **`ScannerRelayerPort`** (default **0**) | Inactive unless set to a non-zero port with configured sources. Leftover **18081** allows are removed. |
 | Management API | **`ManagementAPIsPort`** (export as **`MANAGEMENT_PORT`**) | **Not** opened in **`ufw`** unless **`UFW_OPEN_MANAGEMENT_PORT=1`**. A leftover public allow is removed. |
 | MQTT TLS (relay only) | **8883/tcp** | Opened only when the node is the **relay**. A leftover client-node allow is removed. |
 | Dashboard / Browser HTTPS / MCP | **3333**, **8443**, **8446** | Not opened. Leftover public allows are removed. **8443** stays only if udp2raw egress is the active transport. |
@@ -31,12 +31,14 @@ UFW_OPEN_MANAGEMENT_PORT=1 ./process_config.sh
 
 ## Scanner / relayer scoped rules
 
+Scanner/relayer stay inactive by default. **`process_config.sh`** does not fill empty **`RelayerAPIURL`** or **`ScannerAPIURLs`**, and it does not open **`ScannerRelayerPort`** when that port is **0**.
+
 When **`ScannerRelayerPort`** is set and distinct from other listeners, the script tries to resolve **IPv4 sources** from:
 
 - **`PreSigningVerification.RelayerAPIURL`**
-- **`ScannerAPIURLs`** (and defaults when the list is empty)
+- **`ScannerAPIURLs`**
 
-For each resolved source it runs **`ufw allow from <ip-or-cidr> to any port <ScannerRelayerPort>`**. World-open scanner rules and sources that are no longer configured are deleted first. If **no** sources resolve (or **`python3`** is missing for resolution), the script leaves the scanner/relayer port **closed** and prints a **warning**—fix **`RelayerAPIURL`** / **`ScannerAPIURLs`**.
+For each resolved source it runs **`ufw allow from <ip-or-cidr> to any port <ScannerRelayerPort>`**. World-open scanner rules and sources that are no longer configured are deleted first. If **no** sources resolve (or **`python3`** is missing for resolution), the script leaves the scanner/relayer port **closed**.
 
 That **`python3`** is whatever is on the **host PATH** for **`process_config.sh`**’s helper logic—not **`$MPA_PATH/.venv/bin/python`** (the MPA signing/agent venv; see **[`docs/skill/SKILL.md`](../skill/SKILL.md)** **Python dependencies**).
 

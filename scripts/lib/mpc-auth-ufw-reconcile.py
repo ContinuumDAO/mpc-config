@@ -176,7 +176,12 @@ def should_delete(rule: dict, args: argparse.Namespace, scanner_sources: set[str
             return None
         return "MQTT 8883 is relay-only"
 
+    if proto == "tcp" and port == 18081 and (not args.sr_port or args.sr_port != 18081):
+        return "scanner/relayer route is disabled"
+
     if args.sr_port and port == args.sr_port and proto == "tcp":
+        if not scanner_sources:
+            return "scanner/relayer route is disabled"
         if is_world(src):
             return "scanner/relayer port must be source-scoped"
         if src not in scanner_sources:

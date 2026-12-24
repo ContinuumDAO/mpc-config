@@ -95,4 +95,15 @@ relay_out="$(python3 "$helper" \
 	--egress-state "${tmp}/vpn-egress-state.json")"
 assert_not "$relay_out" "MQTT 8883 is relay-only"
 
+disabled_out="$(python3 "$helper" \
+	--status-file "${tmp}/status.txt" \
+	--mgt-port 8080 \
+	--pub-port 18080 \
+	--sr-port 0 \
+	--ssh-state "${tmp}/ssh-access-state.json" \
+	--admin-state "${tmp}/vpn-state.json" \
+	--egress-state "${tmp}/vpn-egress-state.json")"
+assert_in "$disabled_out" "scanner/relayer route is disabled"
+assert_in "$disabled_out" "18081/tcp"
+
 printf 'mpc-auth-ufw-reconcile.test.sh: ok\n'

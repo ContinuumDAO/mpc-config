@@ -127,7 +127,7 @@ Windows/WSL: [`scripts/uninstall-node-docker-desktop.sh`](scripts/uninstall-node
 | **3333** | `127.0.0.1` | Node-hosted dashboard. Loopback only. SSH tunnel left **and** right: `127.0.0.1:3333`. |
 | **8080** | `127.0.0.1` | Management API (`ManagementAPIsPort`). Attach at **`127.0.0.1:8080`**. |
 | **18080** | public | Discovery (`PublicDiscoveryPort`). |
-| **18081** | source-scoped or closed | Scanner / relayer (`ScannerRelayerPort`). UFW allows only configured scanner/relayer sources. |
+| **18081** | closed by default | Scanner / relayer (`ScannerRelayerPort`). Inactive unless a non-zero port and scanner/relayer sources are configured. |
 | **8446** | `127.0.0.1` | continuum-mcp `/mcp` (Path A). |
 | **8883** | public on **relay** | MQTT TLS. Relay only. |
 | **18090** | `127.0.0.1` | Inbound webhooks / Telegram. Expose with ngrok after rotating **`WEBHOOK_SECRET_TELEGRAM_UPDATES`**. |

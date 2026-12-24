@@ -137,4 +137,30 @@ set -e
 grep -F -q "UFW/iptables-only" "${tmp}/fw.err" || fail "missing firewalld message"
 [[ ! -s "${tmp}/fw.out" ]] || fail "firewalld dry-run printed rules"
 
+# Default inactive scanner/relayer: no sources and port 0 must not open 18081.
+cat >"${tmp}/configs-inactive.yaml" <<'EOF'
+PublicDiscoveryPort: 18080
+ScannerRelayerPort: 0
+ScannerAPIURLs: []
+PreSigningVerification:
+  RelayerAPIURL: ""
+EOF
+inactive_plan="$(MPC_AUTH_DDOS_WAN_IF=eth0 "$guard" --config "${tmp}/configs-inactive.yaml" --print-plan 2>"${tmp}/inactive.err")"
+assert_not "$inactive_plan" "SCANCAP=18081"
+assert_not "$inactive_plan" "SCANDROP=18081"
+assert_not "$inactive_plan" "CAP=18081"
+
+# Port set but no sources: drop 18081 instead of leaving it world-open.
+cat >"${tmp}/configs-nosource.yaml" <<'EOF'
+PublicDiscoveryPort: 18080
+ScannerRelayerPort: 18081
+ScannerAPIURLs: []
+PreSigningVerification:
+  RelayerAPIURL: ""
+EOF
+nosource_plan="$(MPC_AUTH_DDOS_WAN_IF=eth0 "$guard" --config "${tmp}/configs-nosource.yaml" --print-plan 2>"${tmp}/nosource.err")"
+assert_not "$nosource_plan" "SCANCAP=18081"
+assert_in "$nosource_plan" "SCANDROP=18081"
+assert_not "$nosource_plan" "CAP=18081"
+
 printf 'mpc-auth-ddos-guard.test.sh: ok\n'

@@ -72,11 +72,10 @@ UFW_OPEN_MANAGEMENT_PORT="${UFW_OPEN_MANAGEMENT_PORT:-0}"
 # Default example NodeMgtKey in configs.yaml — treated like unset (must be replaced for a real deployment).
 NODE_MGT_ETH_PLACEHOLDER="0x1234567890abcdef1234567890abcdef12345678"
 
-# Default relayer HTTP base (pre-signing verification). Used when PreSigningVerification is set but RelayerAPIURL is empty.
+# Scanner/relayer stay inactive unless the operator sets RelayerAPIURL / ScannerAPIURLs
+# and a non-zero ScannerRelayerPort. Empty values are left empty; process_config does not
+# fill these defaults or open ScannerRelayerPort.
 DEFAULT_RELAYER_API_URL="https://relayer.continuumdao.org"
-
-# UFW + configs.yaml: used when ScannerAPIURLs is [] / missing.
-# Full URLs are fine; :port is ignored for firewall (only host/IP/CIDR matter—same as RelayerAPIURL).
 DEFAULT_SCANNER_API_URLS=(
     "https://scanner1.continuumdao.org"
 )
@@ -654,53 +653,9 @@ with open(path, "w") as f:
 PYRELAYERMERGE
 }
 
-# If ScannerAPIURLs is missing or empty [], set it from DEFAULT_SCANNER_API_URLS (preserves comments).
+# ScannerAPIURLs stay empty unless the operator already set them.
 configs_yaml_merge_scanner_api_urls_if_empty() {
-    local config_file="$1"
-    require_ruamel_yaml || return 1
-    local _lines
-    _lines=$(printf '%s\n' "${DEFAULT_SCANNER_API_URLS[@]}")
-    SCANNER_MERGE_CFG="$config_file" SCANNER_MERGE_LINES="$_lines" python3 << 'PYSCANNERMERGE'
-import os
-import sys
-try:
-    from ruamel.yaml import YAML
-except ImportError:
-    sys.stderr.write("configs.yaml: install ruamel.yaml\n")
-    sys.exit(1)
-
-path = os.environ["SCANNER_MERGE_CFG"]
-raw = os.environ.get("SCANNER_MERGE_LINES", "")
-defaults = [s.strip() for s in raw.splitlines() if s.strip()]
-if not defaults:
-    sys.exit(0)
-
-yaml = YAML()
-yaml.preserve_quotes = True
-yaml.width = 4096
-yaml.indent(mapping=2, sequence=4, offset=2)
-
-with open(path, "r") as f:
-    data = yaml.load(f)
-if not isinstance(data, dict):
-    sys.stderr.write("invalid yaml root\n")
-    sys.exit(1)
-
-existing = data.get("ScannerAPIURLs")
-empty = False
-if existing is None:
-    empty = True
-elif isinstance(existing, list):
-    nonempty = [x for x in existing if x is not None and str(x).strip() and str(x).strip().lower() != "null"]
-    empty = len(nonempty) == 0
-else:
-    empty = True
-
-if empty:
-    data["ScannerAPIURLs"] = defaults
-    with open(path, "w") as f:
-        yaml.dump(data, f)
-PYSCANNERMERGE
+    return 0
 }
 
 # Count non-empty ScannerAPIURLs entries (yq when installed; else ruamel.yaml — provision requires python3+ruamel).
@@ -964,8 +919,7 @@ PYWGEGRESSMERGE
     esac
 }
 
-# When ScannerAPIURLs is empty: interactive prompt (Enter = defaults), else merge defaults with a clear message.
-# Uses /dev/tty like RelayerAPIURL so prompts work when stdin is not a TTY.
+# ScannerAPIURLs stay empty unless the operator already set them. Do not fill defaults.
 prompt_scanner_api_urls_if_empty() {
     local config_file="$1"
     if [ ! -f "$config_file" ]; then
@@ -978,86 +932,7 @@ prompt_scanner_api_urls_if_empty() {
         return 0
     fi
 
-    require_ruamel_yaml || return 1
-
-    local default_display
-    default_display=$(IFS=, ; echo "${DEFAULT_SCANNER_API_URLS[*]}")
-
-    if _process_config_prompt_relayer_scanner_ok; then
-        echo ""
-        print_step "ScannerAPIURLs empty — UFW uses these hostnames/IPs for scoped rules on ScannerRelayerPort"
-        print_info "Press Enter for the default list, or enter comma-separated HTTP(S) URLs (host matters for firewall; path/port ignored for allow rules)."
-        local line=""
-        while true; do
-            read -r -p "ScannerAPIURLs [${default_display}]: " line < /dev/tty || true
-            line="${line#"${line%%[![:space:]]*}"}"
-            line="${line%"${line##*[![:space:]]}"}"
-            if [ -z "$line" ]; then
-                configs_yaml_merge_scanner_api_urls_if_empty "$config_file" || return 1
-                print_success "Set ScannerAPIURLs in configs.yaml to defaults (edit if your scanner egress differs)"
-                break
-            fi
-            local -a urls=()
-            local part
-            local _ifs="$IFS"
-            IFS=','
-            read -r -a _parts <<< "$line"
-            IFS="$_ifs"
-            for part in "${_parts[@]}"; do
-                part="${part#"${part%%[![:space:]]*}"}"
-                part="${part%"${part##*[![:space:]]}"}"
-                [ -z "$part" ] && continue
-                if ! printf '%s' "$part" | grep -qE '^https?://[^[:space:]]+'; then
-                    print_error "Each URL must start with http:// or https:// (comma-separated), or press Enter for defaults"
-                    continue 2
-                fi
-                part="${part%/}"
-                urls+=("$part")
-            done
-            if [ ${#urls[@]} -eq 0 ]; then
-                print_error "No valid URLs; press Enter for defaults or provide http(s)://..."
-                continue
-            fi
-            local _lines
-            _lines=$(printf '%s\n' "${urls[@]}")
-            SCANNER_MERGE_CFG="$config_file" SCANNER_MERGE_LINES="$_lines" python3 << 'PYSCANNERMERGE'
-import os
-import sys
-try:
-    from ruamel.yaml import YAML
-except ImportError:
-    sys.stderr.write("configs.yaml: install ruamel.yaml\n")
-    sys.exit(1)
-
-path = os.environ["SCANNER_MERGE_CFG"]
-raw = os.environ.get("SCANNER_MERGE_LINES", "")
-defaults = [s.strip() for s in raw.splitlines() if s.strip()]
-if not defaults:
-    sys.exit(1)
-
-yaml = YAML()
-yaml.preserve_quotes = True
-yaml.width = 4096
-yaml.indent(mapping=2, sequence=4, offset=2)
-
-with open(path, "r") as f:
-    data = yaml.load(f)
-if not isinstance(data, dict):
-    sys.stderr.write("invalid yaml root\n")
-    sys.exit(1)
-
-data["ScannerAPIURLs"] = defaults
-with open(path, "w") as f:
-    yaml.dump(data, f)
-PYSCANNERMERGE
-            print_success "Set ScannerAPIURLs in configs.yaml (comments preserved)"
-            break
-        done
-        echo ""
-    else
-        configs_yaml_merge_scanner_api_urls_if_empty "$config_file" || return 1
-        print_info "Non-interactive: set ScannerAPIURLs to defaults ${default_display} (override in configs.yaml or set RELAYER flow interactively; see DEFAULT_SCANNER_API_URLS in process_config.sh)"
-    fi
+    print_info "ScannerAPIURLs empty — scanner/relayer inbound stays inactive until ScannerAPIURLs and ScannerRelayerPort are set"
     return 0
 }
 
@@ -1680,20 +1555,10 @@ validate_relayer_api_connection() {
         return 0
     fi
     
-    # Check required field
+    # Empty RelayerAPIURL means scanner/relayer stay inactive.
     if [ -z "$api_url" ] || [ "$api_url" = "null" ] || [ "$api_url" = "" ]; then
-        print_error "PreSigningVerification is configured but RelayerAPIURL is missing"
-        echo ""
-        print_info "Please obtain the Relayer API URL from the DAO and update your configs.yaml:"
-        echo "  PreSigningVerification:"
-        echo "    RelayerAPIURL: \"https://relayer.example.com\""
-        echo "    # or: RelayerAPIURL: \"http://203.0.113.10:8080\""
-        echo ""
-        print_warning "You can also set this via environment variable:"
-        echo "  export RELAYER_API_URL=\"https://relayer.example.com\""
-        echo ""
-        print_error "Certificate generation aborted: Relayer API URL is not configured."
-        exit 1
+        print_info "RelayerAPIURL is empty — scanner/relayer stay inactive; skipping Relayer API validation"
+        return 0
     fi
     
     # Remove trailing slash if present
@@ -1935,24 +1800,12 @@ _process_config_prompt_relayer_scanner_ok() {
     return 1
 }
 
-# When PreSigningVerification exists but RelayerAPIURL is empty: RELAYER_API_URL env, then DEFAULT_RELAYER_API_URL, or prompt (empty line = default).
-# Also fills ScannerAPIURLs in configs.yaml when empty (DEFAULT_SCANNER_API_URLS).
+# Scanner/relayer stay inactive unless RelayerAPIURL is already set.
+# RELAYER_API_URL may still set the URL explicitly. Empty values are left empty.
 prompt_relayer_api_url_if_missing() {
     local config_file="$1"
 
     if [ ! -f "$config_file" ]; then
-        return 0
-    fi
-
-    local has_ps=false
-    if command -v yq &>/dev/null; then
-        has_ps=$(yq eval '.PreSigningVerification != null' "$config_file" 2>/dev/null || echo false)
-    else
-        if grep -qE '^[[:space:]]*PreSigningVerification[[:space:]]*:' "$config_file" 2>/dev/null; then
-            has_ps=true
-        fi
-    fi
-    if [ "$has_ps" != "true" ]; then
         return 0
     fi
 
@@ -1974,36 +1827,8 @@ prompt_relayer_api_url_if_missing() {
         return 0
     fi
 
-    local url_in=""
-    if _process_config_prompt_relayer_scanner_ok; then
-        echo ""
-        print_step "RelayerAPIURL missing — required when PreSigningVerification is configured"
-        print_info "Obtain the relayer HTTP base URL from the DAO (serves /v1/mpc/chain_info). Not the same as MPC node addresses."
-        print_info "Press Enter to use the default, or paste a URL."
-        while true; do
-            read -r -p "RelayerAPIURL [${DEFAULT_RELAYER_API_URL}]: " url_in < /dev/tty || true
-            url_in="${url_in#"${url_in%%[![:space:]]*}"}"
-            url_in="${url_in%"${url_in##*[![:space:]]}"}"
-            if [ -z "$url_in" ]; then
-                url_in="$DEFAULT_RELAYER_API_URL"
-                break
-            fi
-            url_in="${url_in%/}"
-            if ! printf '%s' "$url_in" | grep -qE '^https?://[^[:space:]]+'; then
-                print_error "URL must start with http:// or https:// (or press Enter for default)"
-                continue
-            fi
-            break
-        done
-    else
-        url_in="$DEFAULT_RELAYER_API_URL"
-        print_info "Non-interactive: setting PreSigningVerification.RelayerAPIURL to default ${DEFAULT_RELAYER_API_URL} (override with RELAYER_API_URL or set PROCESS_CONFIG_NONINTERACTIVE=0 to prompt; or edit configs.yaml)"
-    fi
-
-    configs_yaml_merge_relayer_api_url "$config_file" "$url_in" || return 1
-    print_success "Wrote PreSigningVerification.RelayerAPIURL to configs.yaml (comments preserved)"
+    print_info "RelayerAPIURL empty — scanner/relayer stay inactive until RelayerAPIURL and ScannerRelayerPort are set"
     prompt_scanner_api_urls_if_empty "$config_file" || return 1
-    echo ""
     return 0
 }
 
@@ -5701,7 +5526,7 @@ show_process_config_help() {
     echo "  PROCESS_CONFIG_MERGE_DOTENV_FROM_ENV=1 — also merge mongo-related keys into an existing .env (overwrite values from env)."
     echo "  PROCESS_CONFIG_SKIP_DOTENV_FROM_ENV=1 — disable .env creation/merge entirely."
     echo "  PROCESS_CONFIG_INSTALL_SYSTEMD=1 — same as --install-mpc-auth-systemd (non-interactive install)."
-    echo "  PROCESS_CONFIG_NONINTERACTIVE=1 — skip optional prompts (RelayerAPIURL / ScannerAPIURLs use defaults when unset; root continue; second management key; MQTT overwrite if regenerating; UFW enable ask; systemd Y/n)."
+    echo "  PROCESS_CONFIG_NONINTERACTIVE=1 — skip optional prompts (scanner/relayer stay inactive when RelayerAPIURL / ScannerAPIURLs are unset; root continue; second management key; MQTT overwrite if regenerating; UFW enable ask; systemd Y/n)."
     echo "  PROCESS_CONFIG_SKIP_AGENT_LLM_CONFIG_PATH=1 — same as --no-agent-llm-config-path."
     echo "  MPC_CONFIG_ROOT=/path/to/mpc-config — locate systemd/install-mpc-auth-docker-systemd.sh when the script runs"
     echo "    from mpc-auth (or any tree that does not include mpc-config/systemd next to repo root)."
@@ -5732,9 +5557,9 @@ show_process_config_help() {
     echo "On later runs (interactive TTY), an optional menu (0=continue, 1=add, 2=remove) lets you edit node IPs."
     echo "Set SKIP_NODE_ADDRESS_MENU=1 to skip that menu (e.g. automation)."
     echo ""
-    echo "If PreSigningVerification is set but RelayerAPIURL is empty, the script prompts for the URL"
-    echo "(or use RELAYER_API_URL in the environment)."
-    echo "If ScannerAPIURLs is empty, it prompts (Enter = defaults) for UFW-scoped ScannerRelayer rules."
+    echo "Scanner/relayer stay inactive by default. Empty RelayerAPIURL / ScannerAPIURLs are left empty."
+    echo "Set those values and a non-zero ScannerRelayerPort to enable the routes later."
+    echo "RELAYER_API_URL can still set RelayerAPIURL explicitly."
     echo ""
     echo "Updates to configs.yaml require ruamel.yaml (e.g. apt install python3-ruamel.yaml, or pip in a venv)"
     echo "so the prototype file's comments are preserved on round-trip."
@@ -5753,15 +5578,14 @@ show_process_config_help() {
     echo "  - MQTT CA is issued on the relay only"
     echo ""
     echo "Note: Relayer API connectivity validation requires curl to be installed."
-    echo "      If PreSigningVerification is configured, ensure RelayerAPIURL is set"
-    echo "      in configs.yaml (obtain from the DAO)."
+    echo "      Validation runs only when RelayerAPIURL is set. Empty means scanner/relayer stay inactive."
     echo ""
     echo "Host firewall:"
     echo "  By default this script reconciles host firewall rules (ufw when available), which requires sudo for ufw status/rules."
     echo "  It removes stale Continuum allows left from earlier installs, then applies the current baseline:"
-    echo "  SSH (22), PublicDiscoveryPort (18080, minimal discovery only), ScannerRelayerPort (18081 — required for scanner/relayer, distinct from 18080),"
-    echo "  and relay MQTT (8883) only on the relay node. ScannerRelayerPort uses *scoped* UFW rules when"
-    echo "  PreSigningVerification.RelayerAPIURL and/or ScannerAPIURLs resolve to IPv4 (see configs.yaml)."
+    echo "  SSH (22), PublicDiscoveryPort (18080, minimal discovery only),"
+    echo "  and relay MQTT (8883) only on the relay node. ScannerRelayerPort stays closed unless it is"
+    echo "  set to a non-zero port and PreSigningVerification.RelayerAPIURL and/or ScannerAPIURLs resolve to IPv4."
     echo "  ManagementAPIsPort is not opened in UFW by default; set UFW_OPEN_MANAGEMENT_PORT=1 if peers/operators need inbound HTTP to the management API."
     echo "  Dashboard HostPort (default 3333) stays loopback-only (compose binds 127.0.0.1) and is not opened in UFW."
     echo "  Connection guard (scripts/lib/mpc-auth-ddos-guard.sh): per-IP caps on the published TCP ports via DOCKER-USER,"
@@ -5815,13 +5639,12 @@ except Exception:
 }
 
 # Collect unique IPv4/CIDR sources for ScannerRelayerPort from configs.yaml (RelayerAPIURL host + ScannerAPIURLs).
-# When ScannerAPIURLs is empty, DEFAULT_SCANNER_API_URLS applies (see top of script).
+# Empty ScannerAPIURLs do not fall back to defaults; scanner/relayer stay inactive.
 _firewall_collect_scanner_relayer_sources() {
     local config_file="$1"
     local tmpf
     tmpf=$(mktemp) || return 1
-    local ru line src _yaml_had_scanner
-    _yaml_had_scanner=false
+    local ru line src
     ru=$(_extract_relayer_api_url_from_config "$config_file")
     ru="${ru//$'\r'/}"
     ru="${ru//$'\n'/}"
@@ -5832,17 +5655,9 @@ _firewall_collect_scanner_relayer_sources() {
     while IFS= read -r line || [[ -n "$line" ]]; do
         line=$(echo "$line" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
         [[ -z "$line" || "$line" == "null" ]] && continue
-        _yaml_had_scanner=true
         src=$(_firewall_entry_to_ufw_source "$line")
         [[ -n "$src" ]] && echo "$src" >>"$tmpf"
     done < <(_configs_yaml_scanner_api_urls_lines "$config_file")
-    if [[ "$_yaml_had_scanner" != "true" ]]; then
-        for line in "${DEFAULT_SCANNER_API_URLS[@]}"; do
-            [[ -z "${line//[[:space:]]/}" ]] && continue
-            src=$(_firewall_entry_to_ufw_source "$line")
-            [[ -n "$src" ]] && echo "$src" >>"$tmpf"
-        done
-    fi
     if [[ ! -s "$tmpf" ]]; then
         rm -f "$tmpf"
         return 1
@@ -6231,7 +6046,7 @@ apply_process_config_firewall() {
 
     print_info "Ports from configs.yaml: ManagementAPIsPort=$mgt_port, PublicDiscoveryPort=$pub_port, ScannerRelayerPort=${sr_port:-0}"
     if [ -z "$sr_port" ] || [ "$sr_port" = "null" ] || [ "$sr_port" = "0" ]; then
-        print_warning "ScannerRelayerPort is not set — c3caller-scanner and c3caller-relayer require a dedicated port (typically 18081, distinct from PublicDiscoveryPort $pub_port). PublicDiscoveryPort no longer serves scanner governance GETs."
+        print_info "ScannerRelayerPort is 0 — scanner/relayer routes stay inactive."
     elif [ "$sr_port" = "$pub_port" ]; then
         print_warning "ScannerRelayerPort equals PublicDiscoveryPort ($sr_port) — set distinct ports (e.g. PublicDiscoveryPort 18080, ScannerRelayerPort 18081) so scanner/relayer can bind separately."
     fi
@@ -6416,7 +6231,7 @@ apply_process_config_firewall() {
                 done <<< "$_sr_sources"
             fi
             if [[ "$_applied_sr" != "true" ]]; then
-                print_warning "No inbound sources resolved from RelayerAPIURL / ScannerAPIURLs — leaving ${sr_port}/tcp closed. Set PreSigningVerification.RelayerAPIURL and ScannerAPIURLs to source-scope this port."
+                print_info "No inbound sources resolved from RelayerAPIURL / ScannerAPIURLs — leaving ${sr_port}/tcp closed."
             fi
         else
             print_warning "python3 not found — cannot resolve RelayerAPIURL/ScannerAPIURLs; leaving ${sr_port}/tcp closed."

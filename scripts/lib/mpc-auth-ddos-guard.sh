@@ -203,7 +203,7 @@ if wan in ("", "wg0", "wg-egress"):
         sys.exit(1)
 
 pub = scalar_int(data.get("PublicDiscoveryPort"), 18080)
-sr = scalar_int(data.get("ScannerRelayerPort"), 18081)
+sr = scalar_int(data.get("ScannerRelayerPort"), 0)
 
 admin_dir = os.environ.get("MPC_AUTH_UDP2RAW_SRC_DIR", "/var/lib/mpc-auth-docker/udp2raw")
 egress_dir = os.environ.get("MPC_AUTH_UDP2RAW_EGRESS_SRC_DIR", "/var/lib/mpc-auth-docker/udp2raw-egress")
@@ -271,8 +271,8 @@ for group in data.get("MPCGroups") or []:
             seen_peer.add(ip)
             peers.append(ip)
 
-# Same source set as process_config.sh: RelayerAPIURL plus ScannerAPIURLs,
-# and DEFAULT_SCANNER_API_URLS when the scanner list is missing or empty.
+# Same source set as process_config.sh: RelayerAPIURL plus ScannerAPIURLs.
+# Empty scanner/relayer config leaves ScannerRelayerPort inactive.
 scanner_entries = []
 raw_scanners = data.get("ScannerAPIURLs")
 if isinstance(raw_scanners, list):
@@ -282,8 +282,6 @@ if isinstance(raw_scanners, list):
         text = str(item).strip()
         if text and text.lower() != "null":
             scanner_entries.append(text)
-if not scanner_entries:
-    scanner_entries.append("https://scanner1.continuumdao.org")
 
 relayer = ""
 ps = data.get("PreSigningVerification")
@@ -312,10 +310,9 @@ if sr and 0 < sr <= 65535 and sr not in skip and not scan_shared:
         lines.append("SCANDROP=%s" % sr)
     else:
         sys.stderr.write(
-            "mpc-auth-ddos-guard: no scanner/relayer sources resolved — TCP %s stays world-open with a per-IP cap\n" % sr
+            "mpc-auth-ddos-guard: no scanner/relayer sources resolved — TCP %s stays closed\n" % sr
         )
-        above, rate, burst = limits["disc"]
-        lines.append("CAP=%s %s %s %s" % (sr, above, rate, burst))
+        lines.append("SCANDROP=%s" % sr)
 elif sr and scan_shared and sr not in skip:
     sys.stderr.write(
         "mpc-auth-ddos-guard: ScannerRelayerPort %s is shared with another listener — not applying a source allowlist\n" % sr

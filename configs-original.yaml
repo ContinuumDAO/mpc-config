@@ -200,9 +200,9 @@ ManagementAPIsPort: 8080
 PublicDiscoveryPort: 18080
 
 # Scanner + relayer dedicated HTTP: governance GETs + relayer POST/GET (signRequest, updateRelayer, admin relayer, sign polling).
-# Required for c3caller-scanner / c3caller-relayer (default 18081, distinct from PublicDiscoveryPort).
+# Default 0 keeps these routes inactive. Set 18081 later, distinct from PublicDiscoveryPort, when scanner/relayer are enabled.
 # Existing MySQL mpc_config rows may still have port=18080 — run: UPDATE mpc_config SET port=18081 WHERE port=18080;
-ScannerRelayerPort: 18081
+ScannerRelayerPort: 0
 
 # Scanner HTTP base URL(s) for firewall: process_config.sh resolves each host to an IPv4 address (or uses a literal IPv4 / IPv4 CIDR)
 # and runs: ufw allow from <source> to any port <ScannerRelayerPort> proto tcp
@@ -211,9 +211,8 @@ ScannerRelayerPort: 18081
 #   - "http://scanner.internal:9090"
 #   - "203.0.113.50"
 #   - "198.51.100.0/24"
-# Empty list [] uses DEFAULT_SCANNER_API_URLS in process_config.sh for UFW (override there or set entries here).
-ScannerAPIURLs:
-  - https://scanner1.continuumdao.org
+# Empty list [] leaves scanner/relayer inactive. process_config.sh does not fill defaults.
+ScannerAPIURLs: []
 
 # -----------------------------------------------------------------------------
 # ContinuumDAO node dashboard (continuumdao/continuumdao-node-app)
@@ -335,8 +334,8 @@ PreSigningVerification:
   #   - "https://relayer.example.com"
   #   - "http://203.0.113.10:8080"
   #   - "https://relayer.example.com:8443"
-  # Leave empty to disable pre-signing verification
-  RelayerAPIURL: "https://relayer.continuumdao.org"
+  # Leave empty to keep scanner/relayer and pre-signing verification inactive.
+  RelayerAPIURL: ""
 
   # Verification timeout
   # Maximum time to wait for fetching transaction from blockchain RPC
