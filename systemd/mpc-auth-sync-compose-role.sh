@@ -48,7 +48,7 @@ _sync_rc=0
 _sync_out="$(
 	cd "$workdir"
 	PROCESS_CONFIG_NONINTERACTIVE=1 SKIP_NODE_ADDRESS_MENU=1 \
-		bash "$process_config" --sync-compose-role-only --no-firewall --no-systemd 2>&1
+		bash "$process_config" --sync-compose-role-only --no-systemd 2>&1
 )" || _sync_rc=$?
 
 printf '%s\n' "$_sync_out" >&2

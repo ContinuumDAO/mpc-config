@@ -4070,9 +4070,11 @@ display_summary() {
 # Extract IP/hostname from URL
 extract_host_from_url() {
     local url="$1"
-    # Remove protocol (http:// or https://)
+    # Remove protocol (http://, https://, ssl://, or tls://)
     url="${url#http://}"
     url="${url#https://}"
+    url="${url#ssl://}"
+    url="${url#tls://}"
     # Extract host:port and remove port
     echo "$url" | cut -d'/' -f1 | cut -d':' -f1
 }
@@ -4150,13 +4152,14 @@ configure_mqtt_broker() {
             print_info "Relay: replacing mqttBroker $existing_broker → $broker_addr (DAO WAN IP is not reachable from inside the app container)"
         fi
     else
-    # Client nodes: preserve user-specified mqttBroker when format is valid
+    # Client nodes: keep mqttBroker aligned with the first/relay peer.
         if [ -n "$existing_broker" ]; then
             # Validate the broker address format
             local protocol_valid=false
             local port_valid=false
             local protocol=""
             local port=""
+            local existing_host=""
             
             # Check protocol (should be ssl:// or tls://) - use awk to avoid any sed with URL
             if echo "$existing_broker" | grep -qE '^(ssl|tls)://'; then
@@ -4171,6 +4174,7 @@ configure_mqtt_broker() {
                     port_valid=true
                 fi
             fi
+            existing_host=$(extract_host_from_url "$existing_broker")
             
             # Validate and warn if format is incorrect
             if [ "$protocol_valid" = false ] || [ "$port_valid" = false ]; then
@@ -4184,18 +4188,18 @@ configure_mqtt_broker() {
                 print_info "Recommended format: ssl://host:8883 or tls://host:8883"
                 print_warning "Current value will be preserved, but may cause connection issues."
                 print_info "To fix, update mqttBroker in configs.yaml to: $broker_addr"
+                return 0
             fi
-            
-            # If format is correct but value differs, just inform
-            if [ "$protocol_valid" = true ] && [ "$port_valid" = true ] && [ "$existing_broker" != "$broker_addr" ]; then
-                print_info "mqttBroker is already set to: $existing_broker (format is correct)"
-                print_info "Keeping user-specified value. If you want to use the auto-derived value ($broker_addr),"
-                print_info "please remove or update the mqttBroker field in configs.yaml manually."
-            elif [ "$existing_broker" = "$broker_addr" ]; then
+
+            if [ "$existing_broker" = "$broker_addr" ]; then
                 print_info "mqttBroker already set correctly to: $broker_addr"
+                return 0
             fi
-            
-            return 0
+            if [ -n "$existing_host" ] && [ "$existing_host" = "$first_node_host" ]; then
+                print_info "mqttBroker already points at the relay host: $existing_broker"
+                return 0
+            fi
+            print_info "Client: replacing mqttBroker $existing_broker → $broker_addr (first/relay peer changed)"
         else
             # mqttBroker exists but is empty - we should update it
             print_info "mqttBroker field exists but is empty - will update it to: $broker_addr"
@@ -4230,7 +4234,7 @@ try:
             if current != "$broker_addr":
                 group['mqttBroker'] = "$broker_addr"
                 updated = True
-        elif mqtt_broker is None or mqtt_broker == '' or current == '':
+        elif mqtt_broker is None or mqtt_broker == '' or current == '' or current != "$broker_addr":
             group['mqttBroker'] = "$broker_addr"
             updated = True
     
@@ -4313,8 +4317,8 @@ EOF
             rm -f "${config_file}.tmp"
             return 1
         fi
-        elif [ "$mqtt_broker_exists" = true ] && { [ -z "$existing_broker" ] || [ "$is_relay_node" = "true" ]; }; then
-            # Empty mqttBroker, or relay forcing WAN → mosquitto — update line via awk (no sed so ssl:// in URL cannot break anything)
+        elif [ "$mqtt_broker_exists" = true ] && { [ -z "$existing_broker" ] || [ "$is_relay_node" = "true" ] || [ "$existing_broker" != "$broker_addr" ]; }; then
+            # Empty mqttBroker, relay forcing WAN → mosquitto, or client relay host changed — update line via awk (no sed so ssl:// in URL cannot break anything)
             local mqtt_line=$(grep -E '^[[:space:]]*mqttBroker[[:space:]]*:' "$config_file" | head -1)
             local comment_part=$(echo "$mqtt_line" | awk 'match($0, /#.*$/) { print substr($0, RSTART, RLENGTH) }')
             if awk -v broker="$broker_addr" -v comment="${comment_part:-}" '
@@ -4499,6 +4503,8 @@ process_config_sync_compose_role_only() {
     if [ "$IS_RELAY_NODE" = "true" ]; then
         configure_mqtt_broker "$CONFIG_FILE" "true"
         needs_full_stack=1
+    else
+        configure_mqtt_broker "$CONFIG_FILE" "false"
     fi
 
     if [ "$IS_RELAY_NODE" = "true" ]; then
@@ -4565,6 +4571,8 @@ process_config_sync_compose_role_only() {
     else
         echo "compose_role_sync: role=client changed=${changed} needs_full_stack=${needs_full_stack}"
     fi
+
+    apply_process_config_firewall "$CONFIG_FILE" "${SKIP_FIREWALL:-false}" "$IS_RELAY_NODE"
 
     _process_config_finalize_repo_ownership_after_sudo
     return 0

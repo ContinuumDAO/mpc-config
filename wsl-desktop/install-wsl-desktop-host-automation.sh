@@ -113,6 +113,10 @@ if [[ -f "${SYSTEMD_ROOT}/mpc-auth-apply-pending-bitcoin-core.sh" ]]; then
 	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-apply-pending-bitcoin-core.sh" "${LIBEXEC}/mpc-auth-apply-pending-bitcoin-core.sh"
 fi
 
+if [[ -f "${SYSTEMD_ROOT}/mpc-auth-apply-pending-mqtt-rotate.sh" ]]; then
+	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-apply-pending-mqtt-rotate.sh" "${LIBEXEC}/mpc-auth-apply-pending-mqtt-rotate.sh"
+fi
+
 if [[ -f "${SYSTEMD_ROOT}/mpc-auth-apply-pending-ssh-access.sh" ]]; then
 	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-apply-pending-ssh-access.sh" "${LIBEXEC}/mpc-auth-apply-pending-ssh-access.sh"
 	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-ssh-access-apply.sh" "${LIBEXEC}/mpc-auth-ssh-access-apply.sh"

@@ -201,6 +201,7 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`POST /postMQTTAuth`](#post-postmqttauth) - Write MQTT broker login (management key signed)
 - [`GET /restrictRelayMqttCAAccess`](#get-restrictrelaymqttcaaccess) - Read whether relay CA discovery is Closed (default Open)
 - [`POST /restrictRelayMqttCAAccess`](#post-restrictrelaymqttcaaccess) - Open or Close relay CA discovery (management key signed)
+- [`POST /rotateRelayMqttKey`](#post-rotaterelaymqttkey) - Rotate the relay MQTT CA and broker certificate (management key signed)
 - [`POST /configUpdatePlan`](#post-configupdateplan) - Plan staged `configs.yaml` update
 - [`POST /configUpdateImplement`](#post-configupdateimplement) - Apply planned `configs.yaml` (management key signed)
 - [`GET /health`](#get-health) - Get comprehensive health status
@@ -1980,6 +1981,17 @@ Sets **`restricted`**. Requires a management key signature. Body: **`nonce`**, *
 curl -X POST "$MPC_AUTH_URL:$MANAGEMENT_PORT/restrictRelayMqttCAAccess" \
   -H "Content-Type: application/json" \
   -d '{"nonce":0,"clientSig":"...","nodeKey":"<128-hex>","restricted":true}'
+```
+
+<a id="post-rotaterelaymqttkey"></a>
+#### `POST /rotateRelayMqttKey`
+
+Relay only. Writes a new MQTT CA and broker certificate, then asks host automation to restart Mosquitto and mpc-auth. Requires a management key signature. Body: **`nonce`**, **`clientSig`**, **`nodeKey`**. Peers keep the old CA until they copy the new key or fetch it while relay discovery is Open.
+
+```bash
+curl -X POST "$MPC_AUTH_URL:$MANAGEMENT_PORT/rotateRelayMqttKey" \
+  -H "Content-Type: application/json" \
+  -d '{"nonce":0,"clientSig":"...","nodeKey":"<128-hex>"}'
 ```
 
 **Why `configUpdatePlan` and `configUpdateImplement`?** mpc-auth uses two steps on purpose:

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for mpc-auth MQTT key rotation (pending-mqtt-rotate.json)
+
+[Path]
+PathExists=/var/lib/mpc-auth-docker/pending-mqtt-rotate.json
+PathChanged=/var/lib/mpc-auth-docker/pending-mqtt-rotate.json
+
+[Install]
+WantedBy=multi-user.target

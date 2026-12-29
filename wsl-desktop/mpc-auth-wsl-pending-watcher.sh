@@ -14,6 +14,7 @@ vpn_pending="$(wsl_desktop_vpn_pending_file)"
 ngrok_pending="$(wsl_desktop_telegram_ngrok_pending_file)"
 bitcoin_pending="$(wsl_desktop_bitcoin_core_pending_file)"
 ssh_pending="$(wsl_desktop_ssh_access_pending_file)"
+mqtt_rotate_pending="$(wsl_desktop_mqtt_rotate_pending_file)"
 pending_dir="$(dirname "$pending")"
 logfile="$(wsl_desktop_logfile)"
 
@@ -83,12 +84,25 @@ apply_ssh_access_once() {
 	fi
 }
 
+apply_mqtt_rotate_once() {
+	if [[ ! -f "$mqtt_rotate_pending" ]]; then
+		return 0
+	fi
+	log "pending MQTT key rotation detected — applying via mpc-auth-apply-pending-mqtt-rotate.sh"
+	if wsl_desktop_apply_pending_mqtt_rotate; then
+		log "MQTT key rotation apply finished OK"
+	else
+		log "MQTT key rotation apply failed (see above)"
+	fi
+}
+
 apply_all() {
 	apply_once
 	apply_vpn_once
 	apply_telegram_ngrok_once
 	apply_bitcoin_core_once
 	apply_ssh_access_once
+	apply_mqtt_rotate_once
 }
 
 log "Continuum mpc-auth WSL pending watcher started (poll=${POLL_SECS}s, update=${pending}, vpn=${vpn_pending}, telegram-ngrok=${ngrok_pending}, bitcoin-core=${bitcoin_pending})"

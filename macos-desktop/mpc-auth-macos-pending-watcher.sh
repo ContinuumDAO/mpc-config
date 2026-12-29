@@ -14,6 +14,7 @@ vpn_pending="$(macos_desktop_vpn_pending_file)"
 ngrok_pending="$(macos_desktop_telegram_ngrok_pending_file)"
 bitcoin_pending="$(macos_desktop_bitcoin_core_pending_file)"
 ssh_pending="$(macos_desktop_ssh_access_pending_file)"
+mqtt_rotate_pending="$(macos_desktop_mqtt_rotate_pending_file)"
 pending_dir="$(dirname "$pending")"
 logfile="$(macos_desktop_logfile)"
 
@@ -83,6 +84,18 @@ apply_ssh_access_once() {
 	fi
 }
 
+apply_mqtt_rotate_once() {
+	if [[ ! -f "$mqtt_rotate_pending" ]]; then
+		return 0
+	fi
+	log "pending MQTT key rotation detected — applying via mpc-auth-apply-pending-mqtt-rotate.sh"
+	if macos_desktop_apply_pending_mqtt_rotate; then
+		log "MQTT key rotation apply finished OK"
+	else
+		log "MQTT key rotation apply failed (see above)"
+	fi
+}
+
 log "Continuum mpc-auth macOS pending watcher started (poll=${POLL_SECS}s, update=${pending}, vpn=${vpn_pending}, telegram-ngrok=${ngrok_pending}, bitcoin-core=${bitcoin_pending})"
 
 if command -v fswatch >/dev/null 2>&1; then
@@ -94,6 +107,7 @@ if command -v fswatch >/dev/null 2>&1; then
 		apply_telegram_ngrok_once
 		apply_bitcoin_core_once
 		apply_ssh_access_once
+		apply_mqtt_rotate_once
 	done
 else
 	log "fswatch not found — polling every ${POLL_SECS}s (optional: brew install fswatch)"
@@ -103,6 +117,7 @@ else
 		apply_telegram_ngrok_once
 		apply_bitcoin_core_once
 		apply_ssh_access_once
+		apply_mqtt_rotate_once
 		sleep "$POLL_SECS"
 	done
 fi
