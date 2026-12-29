@@ -4524,6 +4524,7 @@ configure_docker_compose() {
             apply_docker_compose_mpc_auth_image "$docker_compose_file" "$app_image_override"
         fi
         apply_docker_compose_continuumdao_node_app "$docker_compose_file" "$configs_yaml_path" || true
+        apply_docker_compose_scanner_relayer_port "$docker_compose_file" "$configs_yaml_path" || true
         apply_docker_compose_continuum_mcp_server "$docker_compose_file" "$configs_yaml_path" || true
         apply_docker_compose_agent_llm_config_env "$docker_compose_file" "${4:-1}" || true
         apply_docker_compose_vpn_env "$docker_compose_file" || true
@@ -4542,6 +4543,123 @@ configure_docker_compose() {
         print_warning "Failed to copy $template to docker-compose.yml"
         return 1
     fi
+}
+
+# Publish ScannerRelayerPort only when configs.yaml sets a distinct non-zero port.
+# Docker 0.0.0.0 binds bypass UFW, so an inactive scanner/relayer port must not be published.
+apply_docker_compose_scanner_relayer_port() {
+    local file="$1"
+    local configs_yaml_path="$2"
+    if [ ! -f "$file" ]; then
+        return 0
+    fi
+    if ! command -v python3 &> /dev/null; then
+        print_warning "python3 not found — could not set docker-compose ScannerRelayerPort publish"
+        return 1
+    fi
+    local _sr_action
+    _sr_action=$(
+        COMPOSE_SR_FILE="$file" COMPOSE_SR_CONFIG="$configs_yaml_path" python3 << 'PYSR'
+import os
+import re
+import sys
+
+compose_path = os.environ.get("COMPOSE_SR_FILE", "")
+config_path = os.environ.get("COMPOSE_SR_CONFIG", "")
+
+def scalar_int(value, default):
+    if value is None:
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+mgt_port = 8080
+pub_port = 18080
+sr_port = 0
+if config_path and os.path.isfile(config_path):
+    try:
+        from ruamel.yaml import YAML
+        y = YAML()
+        with open(config_path, encoding="utf-8") as fh:
+            data = y.load(fh) or {}
+        if isinstance(data, dict):
+            mgt_port = scalar_int(data.get("ManagementAPIsPort"), 8080)
+            pub_port = scalar_int(data.get("PublicDiscoveryPort"), 18080)
+            sr_port = scalar_int(data.get("ScannerRelayerPort"), 0)
+    except Exception:
+        text = open(config_path, encoding="utf-8").read()
+        def grab(name, default):
+            match = re.search(r"(?m)^[ \t]*%s:[ \t]*([0-9]+)" % name, text)
+            return int(match.group(1)) if match else default
+        mgt_port = grab("ManagementAPIsPort", 8080)
+        pub_port = grab("PublicDiscoveryPort", 18080)
+        sr_port = grab("ScannerRelayerPort", 0)
+
+publish = sr_port > 0 and sr_port != pub_port and sr_port != mgt_port
+try:
+    with open(compose_path, encoding="utf-8") as fh:
+        lines = fh.readlines()
+except OSError:
+    print("error_read")
+    sys.exit(1)
+
+port_re = re.compile(r'^(\s*-\s*")(?:127\.0\.0\.1:)?(\d+):(\d+)(".*)$')
+out = []
+removed = 0
+inserted = False
+for line in lines:
+    match = port_re.match(line.rstrip("\n"))
+    if match:
+        host_port = int(match.group(2))
+        container_port = int(match.group(3))
+        if host_port == container_port and host_port not in (mgt_port, pub_port) and (
+            host_port == 18081 or host_port == sr_port or "ScannerRelayerPort" in line
+        ):
+            removed += 1
+            continue
+    out.append(line)
+    if (
+        publish
+        and not inserted
+        and match
+        and int(match.group(2)) == pub_port
+        and int(match.group(3)) == pub_port
+    ):
+        indent = re.match(r"^(\s*)", line).group(1)
+        out.append('%s- "%d:%d" # ScannerRelayerPort (c3caller-scanner + relayer; published only when enabled)\n' % (indent, sr_port, sr_port))
+        inserted = True
+
+if publish and not inserted:
+    print("no_discovery_port")
+    sys.exit(1)
+
+with open(compose_path, "w", encoding="utf-8") as fh:
+    fh.writelines(out)
+
+if publish:
+    print("published:%d" % sr_port)
+elif removed:
+    print("removed")
+else:
+    print("unchanged")
+PYSR
+    )
+    case "$_sr_action" in
+        published:*)
+            print_success "docker-compose.yml: published ScannerRelayerPort ${_sr_action#published:}"
+            ;;
+        removed)
+            print_info "docker-compose.yml: ScannerRelayerPort is inactive — not publishing 18081"
+            ;;
+        unchanged)
+            ;;
+        *)
+            print_warning "Could not set docker-compose ScannerRelayerPort publish (${_sr_action:-empty})"
+            return 1
+            ;;
+    esac
 }
 
 # After copying a compose template, replace the app image line (${MPC_AUTH_COMPOSE_APP_IMAGE:-…} or literal) with a concrete ref when MPC_AUTH_COMPOSE_APP_IMAGE is set.

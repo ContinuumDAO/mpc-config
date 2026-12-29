@@ -82,7 +82,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080" # Management API — localhost only; SSH tunnel for admin
       - "18080:18080" # Public discovery (PublicDiscoveryPort; DAO app NODE_DISCOVERY_PORT)
-      - "18081:18081" # ScannerRelayerPort (c3caller-scanner governance GETs + relayer POSTs; required, distinct from 18080)
+      # ScannerRelayerPort is published only when configs.yaml sets a non-zero port.
     # See client compose: avoid gating app on Mongo health (Compose can error early during initdb handoff).
     depends_on:
       mongodb:

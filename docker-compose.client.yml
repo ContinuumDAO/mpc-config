@@ -63,7 +63,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080" # Management API — localhost only; SSH tunnel for admin
       - "18080:18080" # Public discovery (PublicDiscoveryPort; DAO app NODE_DISCOVERY_PORT)
-      - "18081:18081" # ScannerRelayerPort (c3caller-scanner governance GETs + relayer POSTs; required, distinct from 18080)
+      # ScannerRelayerPort is published only when configs.yaml sets a non-zero port.
     # Mongo health can lag behind "container started" during first init; some Compose versions abort
     # `docker compose up -d` if service_healthy is not met in a few seconds even while start_period applies.
     # App has restart:always and connects once mongod accepts connections.

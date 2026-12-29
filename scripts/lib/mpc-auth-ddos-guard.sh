@@ -302,8 +302,8 @@ for port in sorted(caps):
     lines.append("CAP=%s %s %s %s" % (port, above, rate, burst))
 
 scan_shared = sr in caps or sr in skip or sr == 22
-# Compose still publishes 18081 even when ScannerRelayerPort is 0, so the
-# inactive default must drop that Docker path instead of leaving it unguarded.
+# Keep dropping 18081 when ScannerRelayerPort is 0, in case an older compose
+# file still publishes that Docker path.
 published_sr = 18081
 if not sr:
     if published_sr != pub and published_sr not in skip and published_sr not in caps:

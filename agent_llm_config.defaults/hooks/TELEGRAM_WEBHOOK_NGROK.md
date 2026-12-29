@@ -119,7 +119,7 @@ The hook server must answer on **18090** before Telegram or ngrok can work.
 
 ### Docker (typical mpc-config deployment)
 
-`docker-compose.client.yml` / `docker-compose.relay.yml` publish **8080**, **18080**, **18081** — **not 18090**. The listener binds **`127.0.0.1:18090` inside the `app` container**.
+`docker-compose.client.yml` / `docker-compose.relay.yml` publish **8080** and **18080**. **18081** is published only when `ScannerRelayerPort` is enabled. **18090** is not published. The listener binds **`127.0.0.1:18090` inside the `app` container**.
 
 From the compose project directory (e.g. `~/mpc-config`):
 
