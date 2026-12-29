@@ -555,6 +555,35 @@ _process_config_ensure_path_owned_by_invoking_user() {
     _process_config_chown_repo_tree_if_sudo_root "$target"
 }
 
+# Mosquitto's container chowns the bind-mounted config directory to uid 1883.
+# Git and this script must still be able to replace tracked conf files. Do not recurse into certs.
+_process_config_restore_mosquitto_config_owner() {
+    local repo_root conf_dir tracked uid gid
+    repo_root="${REPO_ROOT:-}"
+    if [ -z "$repo_root" ]; then
+        repo_root="$(cd "$(dirname "$0")" && pwd)"
+    fi
+    conf_dir="${repo_root}/mosquitto/config"
+    [ -d "$conf_dir" ] || return 0
+    uid="${PROCESS_CONFIG_REPO_UID:-$(id -u)}"
+    gid="${PROCESS_CONFIG_REPO_GID:-$(id -g)}"
+    if [ "${EUID:-0}" -eq 0 ]; then
+        chown "${uid}:${gid}" "$conf_dir" 2>/dev/null || true
+        chmod u+rwx "$conf_dir" 2>/dev/null || true
+        for tracked in mosquitto.conf mosquitto.conf.no-tls; do
+            [ -e "${conf_dir}/${tracked}" ] || continue
+            chown "${uid}:${gid}" "${conf_dir}/${tracked}" 2>/dev/null || true
+        done
+        return 0
+    fi
+    sudo -n chown "${uid}:${gid}" "$conf_dir" 2>/dev/null || true
+    sudo -n chmod u+rwx "$conf_dir" 2>/dev/null || true
+    for tracked in mosquitto.conf mosquitto.conf.no-tls; do
+        [ -e "${conf_dir}/${tracked}" ] || continue
+        sudo -n chown "${uid}:${gid}" "${conf_dir}/${tracked}" 2>/dev/null || true
+    done
+}
+
 # openssl leaves root-owned keys/certs under the repo when the script runs via sudo — normalize regardless of parent dir ownership.
 _process_config_chown_repo_tree_if_sudo_root() {
     local dir="$1"
@@ -596,6 +625,7 @@ _process_config_finalize_repo_ownership_after_sudo() {
     done
     shopt -u nullglob
     process_config_transfer_repo_path_to_invoking_user "$CERT_DIR"
+    _process_config_restore_mosquitto_config_owner
     _process_config_ensure_path_owned_by_invoking_user "${compose_root}/${DEFAULT_AGENT_LLM_CONFIG_DIR}"
     _process_config_ensure_path_owned_by_invoking_user "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
     _process_config_share_derive_session_dir "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
@@ -3654,6 +3684,7 @@ ensure_relay_mqtt_password_auth() {
     local passwd_file="$conf_dir/passwd"
     local mosq_conf="$conf_dir/mosquitto.conf"
     mkdir -p "$conf_dir"
+    _process_config_restore_mosquitto_config_owner
     if [ ! -f "$auth_file" ]; then
         python3 - "$auth_file" "$passwd_file" << 'PY'
 import hashlib, json, os, secrets, sys, base64

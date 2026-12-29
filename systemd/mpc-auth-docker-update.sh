@@ -186,6 +186,38 @@ mpc_auth_require_compose_workdir() {
 	fi
 }
 
+# eclipse-mosquitto starts as root and chowns the bind-mounted /mosquitto tree to uid 1883.
+# Git pull runs as the checkout owner and cannot unlink tracked files in that directory.
+# Restore only the config directory and tracked conf files. Leave certs, passwd, data, and logs
+# readable or writable by the broker user.
+mpc_auth_restore_mosquitto_config_owner() {
+	local workdir owner uid gid conf_dir tracked
+	workdir="$(mpc_auth_compose_workdir_resolve)"
+	[[ -n "$workdir" && -d "$workdir/mosquitto/config" ]] || return 0
+	[[ "$(id -u)" -eq 0 ]] || return 0
+
+	owner="$(stat -c '%U' "$workdir" 2>/dev/null || true)"
+	if [[ -z "$owner" || "$owner" == "UNKNOWN" || "$owner" == "root" ]]; then
+		owner="$(stat -c '%U' "$(dirname "$workdir")" 2>/dev/null || true)"
+	fi
+	if [[ -z "$owner" || "$owner" == "UNKNOWN" || "$owner" == "root" ]]; then
+		echo "warning: cannot restore mosquitto config ownership — unknown checkout owner for $(printf %q "$workdir")." >&2
+		return 0
+	fi
+	uid="$(id -u "$owner" 2>/dev/null || true)"
+	gid="$(id -g "$owner" 2>/dev/null || true)"
+	[[ -n "$uid" && -n "$gid" ]] || return 0
+
+	conf_dir="$workdir/mosquitto/config"
+	chown "$uid:$gid" "$conf_dir" 2>/dev/null || true
+	chmod u+rwx "$conf_dir" 2>/dev/null || true
+	for tracked in mosquitto.conf mosquitto.conf.no-tls; do
+		if [[ -e "$conf_dir/$tracked" ]]; then
+			chown "$uid:$gid" "$conf_dir/$tracked" 2>/dev/null || true
+		fi
+	done
+}
+
 # Full image updates: pull mpc-config as the checkout owner (systemd runs this script as root; git must use the home user's credentials).
 mpc_auth_git_pull_compose_repo() {
 	case "${MPC_AUTH_SKIP_GIT_PULL:-0}" in
@@ -213,6 +245,8 @@ mpc_auth_git_pull_compose_repo() {
 		return 0
 	fi
 
+	mpc_auth_restore_mosquitto_config_owner
+
 	echo "mpc-config: git pull in $(printf %q "$workdir") as user $(printf %q "$owner") (before Docker image pull)"
 
 	if [[ "$(id -u)" -eq 0 ]]; then
@@ -221,20 +255,20 @@ mpc_auth_git_pull_compose_repo() {
 		if command -v runuser &>/dev/null; then
 			if ! runuser -u "$owner" -w "$home" -- git -C "$workdir" pull; then
 				echo "error: git pull failed in $(printf %q "$workdir") as $(printf %q "$owner")." >&2
-				exit 1
+				return 1
 			fi
 			return 0
 		fi
 		if ! su - "$owner" -c "cd $(printf '%q' "$workdir") && git pull"; then
 			echo "error: git pull failed in $(printf %q "$workdir") as $(printf %q "$owner")." >&2
-			exit 1
+			return 1
 		fi
 		return 0
 	fi
 
 	if ! git -C "$workdir" pull; then
 		echo "error: git pull failed in $(printf %q "$workdir")." >&2
-		exit 1
+		return 1
 	fi
 }
 
@@ -417,7 +451,9 @@ mpc_auth_keep_previous_image() {
 
 if [[ "$RESTART_ONLY" == "1" ]]; then
 	echo "MPC_AUTH_PENDING_RESTART_ONLY=1 — mpc-config git pull (if configured), then restart/recreate without Docker image pull/rmi (tag=$TAG)."
-	mpc_auth_git_pull_compose_repo
+	if ! mpc_auth_git_pull_compose_repo; then
+		mpc_auth_keep_previous_image "mpc-config git pull failed. This node is still running the previous image."
+	fi
 	mpc_auth_sync_libexec_from_compose_repo
 	mpc_auth_sync_compose_role_if_needed || true
 	if [[ "${MPC_AUTH_COMPOSE_NEEDS_FULL_STACK:-0}" == "1" ]]; then
@@ -435,7 +471,9 @@ if [[ -z "$(mpc_auth_trim "${MPC_AUTH_POST_UPDATE_CMD:-}")" ]]; then
 	mpc_auth_require_compose_workdir
 fi
 
-mpc_auth_git_pull_compose_repo
+if ! mpc_auth_git_pull_compose_repo; then
+	mpc_auth_keep_previous_image "mpc-config git pull failed. This node is still running the previous image."
+fi
 mpc_auth_sync_libexec_from_compose_repo
 mpc_auth_sync_compose_role_if_needed || true
 
