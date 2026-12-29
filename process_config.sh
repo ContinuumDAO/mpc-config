@@ -3642,6 +3642,67 @@ confirm_overwrite_mqtt_certs() {
     return 0
 }
 
+# Relay MQTT username/password. Creates mqtt_auth.json and mosquitto passwd if missing.
+# Does not print the password.
+ensure_relay_mqtt_password_auth() {
+    local repo_root="${REPO_ROOT:-}"
+    if [ -z "$repo_root" ]; then
+        repo_root="$(cd "$(dirname "$0")" && pwd)"
+    fi
+    local conf_dir="$repo_root/mosquitto/config"
+    local auth_file="$conf_dir/mqtt_auth.json"
+    local passwd_file="$conf_dir/passwd"
+    local mosq_conf="$conf_dir/mosquitto.conf"
+    mkdir -p "$conf_dir"
+    if [ ! -f "$auth_file" ]; then
+        python3 - "$auth_file" "$passwd_file" << 'PY'
+import hashlib, json, os, secrets, sys, base64
+auth_file, passwd_file = sys.argv[1], sys.argv[2]
+password = secrets.token_hex(32)
+username = "continuum"
+with open(auth_file, "w", encoding="utf-8") as f:
+    json.dump({"username": username, "password": password}, f)
+    f.write("\n")
+os.chmod(auth_file, 0o644)
+salt = os.urandom(12)
+dk = hashlib.pbkdf2_hmac("sha512", password.encode(), salt, 101)
+line = "%s:$7$101$%s$%s\n" % (username, base64.b64encode(salt).decode(), base64.b64encode(dk).decode())
+with open(passwd_file, "w", encoding="utf-8") as f:
+    f.write(line)
+os.chmod(passwd_file, 0o644)
+PY
+        print_success "Created MQTT broker login files (password not shown)"
+    elif [ ! -f "$passwd_file" ]; then
+        python3 - "$auth_file" "$passwd_file" << 'PY'
+import hashlib, json, os, sys, base64
+auth_file, passwd_file = sys.argv[1], sys.argv[2]
+with open(auth_file, encoding="utf-8") as f:
+    data = json.load(f)
+username = str(data.get("username") or "").strip()
+password = str(data.get("password") or "").strip()
+if not username or not password:
+    raise SystemExit("mqtt_auth.json is incomplete")
+salt = os.urandom(12)
+dk = hashlib.pbkdf2_hmac("sha512", password.encode(), salt, 101)
+line = "%s:$7$101$%s$%s\n" % (username, base64.b64encode(salt).decode(), base64.b64encode(dk).decode())
+with open(passwd_file, "w", encoding="utf-8") as f:
+    f.write(line)
+os.chmod(passwd_file, 0o644)
+PY
+        print_success "Wrote Mosquitto password file from existing MQTT broker login"
+    fi
+    if [ -f "$mosq_conf" ]; then
+        if grep -qE '^[[:space:]]*allow_anonymous[[:space:]]+' "$mosq_conf"; then
+            sed -i -E 's/^[[:space:]]*allow_anonymous[[:space:]]+.*/allow_anonymous false/' "$mosq_conf"
+        else
+            printf '\nallow_anonymous false\n' >> "$mosq_conf"
+        fi
+        if ! grep -qE '^[[:space:]]*password_file[[:space:]]+' "$mosq_conf"; then
+            printf 'password_file /mosquitto/config/passwd\n' >> "$mosq_conf"
+        fi
+    fi
+}
+
 # After relay has a CA (new or existing): SSH copy or manual instructions.
 relay_mqtt_ca_copy_or_manual_instructions() {
     local config_file="$1"
@@ -4459,6 +4520,7 @@ process_config_sync_compose_role_only() {
             print_warning "sync-compose-role: MQTT TLS certs still missing under $CERT_DIR — mosquitto will not serve TLS until you run process_config.sh on the relay."
             needs_full_stack=1
         fi
+        ensure_relay_mqtt_password_auth
     fi
 
     if [ "$new_relay" -eq 1 ] && [ "$needs_full_stack" -eq 0 ]; then
@@ -7211,15 +7273,18 @@ main() {
                     echo ""
                     print_info "MQTT CA certificate location: $CA_CRT"
                     print_warning "Keep the MQTT private keys ($CA_KEY, $SERVER_KEY) secure and private!"
+                    ensure_relay_mqtt_password_auth
                     relay_mqtt_ca_copy_or_manual_instructions "$CONFIG_FILE"
                 else
                     echo ""
                     print_info "Keeping existing Mosquitto (MQTT TLS) files in $CERT_DIR (no overwrite)."
+                    ensure_relay_mqtt_password_auth
                     relay_mqtt_ca_copy_or_manual_instructions "$CONFIG_FILE"
                 fi
             else
                 print_success "Let's Encrypt is configured - no self-signed certificates needed"
                 print_info "Configuration validation complete for relay node"
+                ensure_relay_mqtt_password_auth
             fi
         else
             print_warning "Could not find mosquitto.conf"
@@ -7238,10 +7303,12 @@ main() {
                 print_warning "Next steps (Mosquitto / MQTT):"
                 echo "  1. Configure mosquitto.conf to use these certificates"
                 echo "  2. Share MQTT CA $CA_CRT with all client nodes"
+                ensure_relay_mqtt_password_auth
                 relay_mqtt_ca_copy_or_manual_instructions "$CONFIG_FILE"
             else
                 echo ""
                 print_info "Keeping existing Mosquitto (MQTT TLS) files in $CERT_DIR (no overwrite)."
+                ensure_relay_mqtt_password_auth
                 relay_mqtt_ca_copy_or_manual_instructions "$CONFIG_FILE"
             fi
         fi
@@ -7257,8 +7324,8 @@ main() {
         print_info "This node is a client in the MPC group and connects to the MQTT broker."
         print_info "Configuration validation has been completed."
         echo ""
-        print_info "Note: Mosquitto (MQTT TLS) CA is issued on the relay (first node)."
-        print_info "Obtain the MQTT CA from the relay operator (relay runs process_config.sh; use --copy-certs there for SSH copy)."
+        print_info "Note: Mosquitto (MQTT TLS) CA and broker login are issued on the relay (first node)."
+        print_info "Peers fetch both after restart while relay discovery is Open. Copy them by hand only if that fetch fails."
         echo ""
         
         # Create certificate directory on client nodes if it doesn't exist

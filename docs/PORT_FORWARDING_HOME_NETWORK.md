@@ -6,8 +6,8 @@ Use this guide when you run a Continuum node on a **local PC** (for example Wind
 
 | Service | Port | Protocol | Purpose |
 |---------|------|----------|---------|
-| **continuum-public-discovery** | **18080** | TCP | Public discovery HTTP (`getNodeMgtKey`, `getPublicMgtKey`, `getNodeKey`, etc.) |
-| **continuum-mqtt** | **8883** | TCP | MQTT broker TLS (relay nodes only; client nodes connect outbound to a relay) |
+| **continuum-public-discovery** | **18080** | TCP | Public discovery HTTP (`getNodeKey`, `version`, reduced `health`, relay `getRelayMqttCA` / `getRelayMqttAuth`) |
+| **continuum-mqtt** | **8883** | TCP | MQTT broker TLS with username/password (relay nodes only; client nodes connect outbound to a relay) |
 
 If this PC is a **client** node (not the relay), you still need **18080** forwarded so other nodes can discover yours. **8883** is only required on the machine that runs the Mosquitto relay broker.
 

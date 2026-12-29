@@ -17,13 +17,15 @@ The Distributed Auth Management API provides a RESTful interface for managing MP
 
 <a id="public-discovery-http"></a>
 ### Public discovery HTTP
-If **`PublicDiscoveryPort`** is set in `configs.yaml` (env `PublicDiscoveryPort`) **and** it differs from **`ManagementAPIsPort`**, the node starts an additional HTTP listener on that port with a **minimal** surface (no full management API, **no scanner/relayer routes**, **no VPN egress routes**): **`GET /version`**, **`GET /getNodeMgtKey`**, **`GET /getPublicMgtKey`**, **`GET /getAllowedEd25519MgtKeys`**, **`GET /getPreferredSigner`**, **`GET /getPreferredKeyGen`**, **`GET /getBitcoinSecurityDefault`**, **`GET /health`**, **`GET /getNodeKey`** (no JWT on this listener). This lets operators expose only discovery to the internet (e.g. port **18080**) while keeping **`$MANAGEMENT_PORT`** private. When **`PublicDiscoveryPort`** equals **`ManagementAPIsPort`**, a single listener serves the full API; **`GET /getPublicMgtKey`** is still available on that port.
+If **`PublicDiscoveryPort`** is set in `configs.yaml` (env `PublicDiscoveryPort`) **and** it differs from **`ManagementAPIsPort`**, the node starts an additional HTTP listener on that port with a **minimal** surface (no full management API, **no scanner/relayer routes**, **no VPN egress routes**): **`GET /version`**, **`GET /getNodeKey`**, **`GET /health`** (reduced payload), **`GET /getRelayMqttCA`**, and **`GET /getRelayMqttAuth`** (relay node only; Open by default: configured peer IPs only; Closed when **`restrictRelayMqttCAAccess`** is true: every caller refused). This lets peers and Node Map find the node on the internet (e.g. port **18080**) while keeping **`$MANAGEMENT_PORT`** private. When **`PublicDiscoveryPort`** equals **`ManagementAPIsPort`**, a single listener serves the full API.
 
-**Not on PublicDiscoveryPort:** scanner governance GETs (`GET /getKeyGenResultById`, `GET /listNewGroupRequests`, new-group result GETs, etc.), relayer signing/admin POSTs, and **peer egress VPN** routes (`GET /vpn/egress/status`, `GET /vpn/egress/consumerAccess`, etc.) — those use **`ManagementAPIsPort`** (see [Scanner/relayer HTTP](#scanner-relayer-http) and [Peer egress VPN](#peer-egress-vpn-wg-egress)).
+**Not on PublicDiscoveryPort:** management identity reads (`GET /getNodeMgtKey`, `GET /getPublicMgtKey`, `GET /getAllowedEd25519MgtKeys`, `GET /getPreferredSigner`, `GET /getPreferredKeyGen`, `GET /getBitcoinSecurityDefault`), scanner governance GETs (`GET /getKeyGenResultById`, `GET /listNewGroupRequests`, new-group result GETs, etc.), relayer signing/admin POSTs, and **peer egress VPN** routes (`GET /vpn/egress/status`, `GET /vpn/egress/consumerAccess`, etc.) — those use **`ManagementAPIsPort`** (see [Scanner/relayer HTTP](#scanner-relayer-http) and [Peer egress VPN](#peer-egress-vpn-wg-egress)). Operators reach those reads over the SSH tunnel to **8080**.
 
-**`GET /getNodeMgtKey`** returns the configured **`NodeMgtKey`** (Ethereum management address from `configs.yaml` / env) as a JSON string in **`data`**. No authentication on this listener; use it with **`GET /getNodeMgtKeyNonce`** for Ethereum wallet management signing (`personal_sign`).
+**Public `GET /health`** returns overall status, MQTT connected/channel/readiness, Mongo connected, and subscription topics plus connected flags. It omits VPN state, CA file paths, broker URLs, client IDs, and group IDs. Full health remains on **`ManagementAPIsPort`**.
 
-**`GET /getPublicMgtKey`** returns the same Ed25519 public keys as the allow-list for management auth (config **`PublicMgtKey`** plus keys from **`POST /addManagementKey`**), as a JSON array of 64-hex strings (no labels). Issuers and apps can learn the public keys without reading `configs.yaml` or static Railway env maps.
+**`GET /getNodeMgtKey`** returns the configured **`NodeMgtKey`** (Ethereum management address from `configs.yaml` / env) as a JSON string in **`data`**. It is served on **`ManagementAPIsPort`**. Use it with **`GET /getNodeMgtKeyNonce`** for Ethereum wallet management signing (`personal_sign`).
+
+**`GET /getPublicMgtKey`** returns the same Ed25519 public keys as the allow-list for management auth (config **`PublicMgtKey`** plus keys from **`POST /addManagementKey`**), as a JSON array of 64-hex strings (no labels). It is served on **`ManagementAPIsPort`**.
 
 <a id="scanner-relayer-http"></a>
 ### Scanner/relayer HTTP
@@ -179,8 +181,8 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`GET /getNodeMgtKey`](#get-getnodemgtkey) - Get node management key
 - [`GET /getNodeMgtKeyNonce`](#get-getnodemgtkeynonce) - Next nonce for Ethereum **NodeMgtKey** only (`Data`: `{key, nonce}`)
 - [`GET /hasPublicMgtKey`](#get-haspublicmgtkey) - Returns true if any Ed25519 management key is allowed (config or added via addManagementKey)
-- [`GET /getAllowedEd25519MgtKeys`](#get-getalloweded25519mgtkeys) - List allowed Ed25519 management keys with labels (bootstrap + added) so the app can show "Which key?" **Also on `PublicDiscoveryPort`** (see [Public discovery HTTP](#public-discovery-http)).
-- [`GET /getPublicMgtKey`](#get-getpublicmgtkey) - List allowed Ed25519 public keys (plain `[]string`, 64 hex); same allow-list as above. **Also served on `PublicDiscoveryPort`** (see [Public discovery HTTP](#public-discovery-http)) alongside `GET /getNodeMgtKey`.
+- [`GET /getAllowedEd25519MgtKeys`](#get-getalloweded25519mgtkeys) - List allowed Ed25519 management keys with labels (bootstrap + added) so the app can show "Which key?" Served on **`ManagementAPIsPort`**.
+- [`GET /getPublicMgtKey`](#get-getpublicmgtkey) - List allowed Ed25519 public keys (plain `[]string`, 64 hex); same allow-list as above. Served on **`ManagementAPIsPort`**.
 - [`GET /getPublicMgtKeyNonce`](#get-getpublicmgtkeynonce) - Get current nonce for an Ed25519 key (optional `?publicKey=` for added keys)
 - [`POST /verifyMgtKey`](#post-verifymgtkey) - Verify Ed25519 management key (attach-time proof; no other side effects)
 - [`POST /signLocalEd25519Message`](#post-signlocaled25519message) - Sign a management JSON body with an on-disk allowed Ed25519 key (loopback / SSH-tunnel attach; no management signature on this route)
@@ -195,6 +197,10 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`GET /getSubscriptions`](#get-getsubscriptions) - Get MQTT subscriptions
 - [`GET /getMSQTTKey`](#get-getmqttkey) - Get MQTT broker TLS CA PEM (`path`, `caCertPem`)
 - [`POST /postMSQTTKey`](#post-postmqttkey) - Write MQTT broker TLS CA PEM (management key signed)
+- [`GET /getMQTTAuth`](#get-getmqttauth) - Get MQTT broker login (`username`, `password`)
+- [`POST /postMQTTAuth`](#post-postmqttauth) - Write MQTT broker login (management key signed)
+- [`GET /restrictRelayMqttCAAccess`](#get-restrictrelaymqttcaaccess) - Read whether relay CA discovery is Closed (default Open)
+- [`POST /restrictRelayMqttCAAccess`](#post-restrictrelaymqttcaaccess) - Open or Close relay CA discovery (management key signed)
 - [`POST /configUpdatePlan`](#post-configupdateplan) - Plan staged `configs.yaml` update
 - [`POST /configUpdateImplement`](#post-configupdateimplement) - Apply planned `configs.yaml` (management key signed)
 - [`GET /health`](#get-health) - Get comprehensive health status
@@ -228,15 +234,15 @@ Jump to detailed descriptions in [Endpoint Categories](#endpoint-categories) bel
 - [`GET /getKnownAddresses`](#get-getknownaddresses) - Get all known addresses grouped by chain type, including `railgunAddress` when set; optional `chain_type`, `chain_id`, `is_contract` (0 or 1) filters
 
 ### Agent preferred signer (local node only)
-- [`GET /getPreferredSigner`](#get-getpreferredsigner) - Get the default Ed25519 public key for agent signing if still an active management key. **Also on `PublicDiscoveryPort`** when split from **`ManagementAPIsPort`** (see [Public discovery HTTP](#public-discovery-http)).
+- [`GET /getPreferredSigner`](#get-getpreferredsigner) - Get the default Ed25519 public key for agent signing if still an active management key. Served on **`ManagementAPIsPort`**.
 - [`POST /setPreferredSigner`](#post-setpreferredsigner) - Store an **active** allowed Ed25519 management key as default for agents (requires mgt key)
 
 ### Agent preferred KeyGen (local node only)
-- [`GET /getPreferredKeyGen`](#get-getpreferredkeygen) - Get the default multi-agree KeyGen for agent **`POST /multiSignRequest`** if still eligible. **Also on `PublicDiscoveryPort`** when split from **`ManagementAPIsPort`** (see [Public discovery HTTP](#public-discovery-http)).
+- [`GET /getPreferredKeyGen`](#get-getpreferredkeygen) - Get the default multi-agree KeyGen for agent **`POST /multiSignRequest`** if still eligible. Served on **`ManagementAPIsPort`**.
 - [`POST /postPreferredKeyGen`](#post-postpreferredkeygen) - Store a multi-agree KeyGen request id as the agent default for composing multiSignRequest payloads (requires mgt key)
 
 ### Bitcoin Core and optional transfer check (local node)
-- [`GET /getBitcoinSecurityDefault`](#get-getbitcoinsecuritydefault) - Read this node's default for the optional Bitcoin transfer check. **Also on `PublicDiscoveryPort`** when split from **`ManagementAPIsPort`**.
+- [`GET /getBitcoinSecurityDefault`](#get-getbitcoinsecuritydefault) - Read this node's default for the optional Bitcoin transfer check. Served on **`ManagementAPIsPort`**.
 - [`POST /setBitcoinSecurityDefault`](#post-setbitcoinsecuritydefault) - Store that default (requires mgt key)
 - [`GET /getBitcoinCoreStatus`](#get-getbitcoincorestatus) - Disk space, active Bitcoin Core source, and sync on this node
 - [`POST /startBitcoinCore`](#post-startbitcoincore) - Install and start the pruned Bitcoin Core container (requires mgt key)
@@ -1155,7 +1161,7 @@ curl "http://localhost:18080/getNodeKey"   # when PublicDiscoveryPort is split (
 
 <a id="get-getnodemgtkey"></a>
 #### `GET /getNodeMgtKey`
-Returns the **`NodeMgtKey`** configured for this node (Ethereum address: `0x` plus 40 hex from `configs.yaml` / `NodeMgtKey` env). **`data`** is that string. **No authentication** on the management HTTP port or on **PublicDiscoveryPort** (see [Public discovery HTTP](#public-discovery-http)). Remote operators reach management over the SSH tunnel.
+Returns the **`NodeMgtKey`** configured for this node (Ethereum address: `0x` plus 40 hex from `configs.yaml` / `NodeMgtKey` env). **`data`** is that string. **No authentication** on the management HTTP port. Remote operators reach management over the SSH tunnel. Not served on **PublicDiscoveryPort**.
 
 Use this address with [`GET /getNodeMgtKeyNonce`](#get-getnodemgtkeynonce) and Ethereum wallet **`personal_sign`** for management API requests signed by the Ethereum key.
 
@@ -1171,7 +1177,6 @@ Use this address with [`GET /getNodeMgtKeyNonce`](#get-getnodemgtkeynonce) and E
 **Example:**
 ```bash
 curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getNodeMgtKey"
-curl "http://localhost:18080/getNodeMgtKey"   # when PublicDiscoveryPort is split (e.g. 18080)
 ```
 
 <a id="get-getnodeuptime"></a>
@@ -1280,7 +1285,7 @@ curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/hasPublicMgtKey"
 
 <a id="get-getalloweded25519mgtkeys"></a>
 #### `GET /getAllowedEd25519MgtKeys`
-Returns the list of Ed25519 public keys allowed for management API auth (config `PublicMgtKey` plus keys added via `POST /addManagementKey`), each with a short label so the app can show "Which key are you using?" without the user needing to know the hex. Keys removed with [`POST /removeManagementKey`](#post-removemanagementkey) still occupy their **Added key N** slot: those entries have **`"deleted": true`**, empty **`publicKey`**, and **`removedPublicKey`** set to the retired 64-hex value. Used by continuumdao-node-app when the user clicks "Attach with Ed25519".
+Returns the list of Ed25519 public keys allowed for management API auth (config `PublicMgtKey` plus keys added via `POST /addManagementKey`), each with a short label so the app can show "Which key are you using?" without the user needing to know the hex. Keys removed with [`POST /removeManagementKey`](#post-removemanagementkey) still occupy their **Added key N** slot: those entries have **`"deleted": true`**, empty **`publicKey`**, and **`removedPublicKey`** set to the retired 64-hex value. Used by continuumdao-node-app when the user clicks "Attach with Ed25519". Served on **`ManagementAPIsPort`**. Not served on **`PublicDiscoveryPort`**.
 
 **Response (success):**
 ```json
@@ -1298,12 +1303,11 @@ Returns the list of Ed25519 public keys allowed for management API auth (config 
 **Example:**
 ```bash
 curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getAllowedEd25519MgtKeys"
-curl "http://localhost:18080/getAllowedEd25519MgtKeys"   # when PublicDiscoveryPort is split (e.g. 18080)
 ```
 
 <a id="get-getpublicmgtkey"></a>
 #### `GET /getPublicMgtKey`
-Returns every allowed Ed25519 public key for management API auth as a **plain array of strings** (each 64 hex characters, no `0x` prefix): config **`PublicMgtKey`** (if valid) plus keys added via **`POST /addManagementKey`**. Same keys as **`GET /getAllowedEd25519MgtKeys`**, but without labels.
+Returns every allowed Ed25519 public key for management API auth as a **plain array of strings** (each 64 hex characters, no `0x` prefix): config **`PublicMgtKey`** (if valid) plus keys added via **`POST /addManagementKey`**. Same keys as **`GET /getAllowedEd25519MgtKeys`**, but without labels. Served on **`ManagementAPIsPort`**. Not served on **`PublicDiscoveryPort`**.
 
 **Use cases:** discovery for JWKS issuers, DAO apps, or scripts that need the public key(s) to verify Ed25519 challenges or to populate **`NODE_PUBLIC_MGT_KEYS_JSON`**, without reading the node config file.
 
@@ -1321,7 +1325,6 @@ When no Ed25519 key is configured, `data` is `[]`.
 **Examples:**
 ```bash
 curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getPublicMgtKey"
-curl "http://localhost:18080/getPublicMgtKey"
 ```
 
 <a id="get-getpublicmgtkeynonce"></a>
@@ -1937,6 +1940,48 @@ curl -X POST "$MPC_AUTH_URL:$MANAGEMENT_PORT/postMSQTTKey" \
   -d '{"nonce":0,"clientSig":"...","nodeKey":"<128-hex>","caCertPem":"-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----\n"}'
 ```
 
+<a id="get-getmqttauth"></a>
+#### `GET /getMQTTAuth`
+
+Returns this node's MQTT broker login. **`data`:** `{ "username", "password" }`. Served on **`ManagementAPIsPort`**.
+
+```bash
+curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getMQTTAuth"
+```
+
+<a id="post-postmqttauth"></a>
+#### `POST /postMQTTAuth`
+
+Writes the MQTT broker login. Requires a management key signature. Body: **`nonce`**, **`clientSig`**, **`nodeKey`**, **`username`**, **`password`**.
+
+```bash
+curl -X POST "$MPC_AUTH_URL:$MANAGEMENT_PORT/postMQTTAuth" \
+  -H "Content-Type: application/json" \
+  -d '{"nonce":0,"clientSig":"...","nodeKey":"<128-hex>","username":"continuum","password":"..."}'
+```
+
+<a id="get-restrictrelaymqttcaaccess"></a>
+#### `GET /restrictRelayMqttCAAccess`
+
+Returns whether public discovery of the relay MQTT CA is Closed. **`data`:** `{ "restricted": false }` by default, including when a node is first created, so configured peers set up at the same time can copy the certificate. Served on **`ManagementAPIsPort`**.
+
+When **`restricted`** is **false** (Open), **`GET /getRelayMqttCA`** and **`GET /getRelayMqttAuth`** on **`PublicDiscoveryPort`** are served only by the Relay node, and only when the caller source IP appears in **`nodeAddresses`**. Forwarded-IP headers are ignored. When **true** (Closed), every caller is refused. A database read error is treated as Closed.
+
+```bash
+curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/restrictRelayMqttCAAccess"
+```
+
+<a id="post-restrictrelaymqttcaaccess"></a>
+#### `POST /restrictRelayMqttCAAccess`
+
+Sets **`restricted`**. Requires a management key signature. Body: **`nonce`**, **`clientSig`**, **`nodeKey`**, **`restricted`**.
+
+```bash
+curl -X POST "$MPC_AUTH_URL:$MANAGEMENT_PORT/restrictRelayMqttCAAccess" \
+  -H "Content-Type: application/json" \
+  -d '{"nonce":0,"clientSig":"...","nodeKey":"<128-hex>","restricted":true}'
+```
+
 **Why `configUpdatePlan` and `configUpdateImplement`?** mpc-auth uses two steps on purpose:
 
 1. **Preview before write** — The plan returns **`plannedYaml`** and **`preview`** but does **not** merge into **`configs.yaml`**. Review derived **`mqttBroker`**, peer URLs, and **`implementSignSteps`**; abandon if incorrect.
@@ -2052,7 +2097,7 @@ curl -X POST "$MPC_AUTH_URL:$MANAGEMENT_PORT/postMSQTTKey" \
 
 <a id="get-health"></a>
 #### `GET /health` **NEW**
-Returns comprehensive health status including MQTT connection, subscriptions, and MongoDB connection.
+Returns comprehensive health status including MQTT connection, subscriptions, and MongoDB connection on **`ManagementAPIsPort`**. **`PublicDiscoveryPort`** serves a reduced payload: overall status, MQTT connected/channel/readiness, Mongo connected, and subscription topics plus connected flags. Public health omits VPN state, CA file paths, broker URLs, client IDs, and group IDs. The JSON example below is the management payload.
 
 **Response:**
 ```json
@@ -2830,12 +2875,12 @@ See `./KNOWN_ADDRESSES_SCHEMA.md` for the full document shape.
 
 ### Agent preferred signer (local node only)
 
-Operators can persist a single **Ed25519 public key** (64 hex) per MPC node process that automation (for example AI agents calling the management API) should treat as the default key when obtaining nonces and signing **management POST** requests. The value is stored in MongoDB on this node only; it is **not** propagated to peers. **`publicKey` must always be an active allowed management key:** the bootstrap **`PublicMgtKey`** from `configs.yaml` or a key added via **`POST /addManagementKey`** that has **not** been soft-removed with **`POST /removeManagementKey`**. **`GET /getPreferredSigner`** (served on **`ManagementAPIsPort`** and **`PublicDiscoveryPort`** when split — see below) returns **`publicKeyHex` only while that stored key is still in the active allow-list** (same definition); if the key was removed or is otherwise no longer allowed, the response uses an empty string.
+Operators can persist a single **Ed25519 public key** (64 hex) per MPC node process that automation (for example AI agents calling the management API) should treat as the default key when obtaining nonces and signing **management POST** requests. The value is stored in MongoDB on this node only; it is **not** propagated to peers. **`publicKey` must always be an active allowed management key:** the bootstrap **`PublicMgtKey`** from `configs.yaml` or a key added via **`POST /addManagementKey`** that has **not** been soft-removed with **`POST /removeManagementKey`**. **`GET /getPreferredSigner`** (served on **`ManagementAPIsPort`**) returns **`publicKeyHex` only while that stored key is still in the active allow-list** (same definition); if the key was removed or is otherwise no longer allowed, the response uses an empty string.
 
 <a id="get-getpreferredsigner"></a>
 #### `GET /getPreferredSigner`
 
-**Where served:** **`ManagementAPIsPort`** and, when **`PublicDiscoveryPort`** is split from it, the same handler on **`PublicDiscoveryPort`** (e.g. **18080**) — see [Public discovery HTTP](#public-discovery-http). **Not** a substitute for `POST /setPreferredSigner` (that remains management-only with signed auth).
+**Where served:** **`ManagementAPIsPort`**. **Not** a substitute for `POST /setPreferredSigner` (that remains management-only with signed auth).
 
 **Auth:** None (same class as `GET /getChainDetails`).
 
@@ -2855,7 +2900,6 @@ Operators can persist a single **Ed25519 public key** (64 hex) per MPC node proc
 **Example:**
 ```bash
 curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getPreferredSigner"
-curl "http://localhost:18080/getPreferredSigner"   # when PublicDiscoveryPort is split (e.g. 18080)
 ```
 
 <a id="post-setpreferredsigner"></a>
@@ -2890,12 +2934,12 @@ curl -X POST "$MPC_AUTH_URL:$MANAGEMENT_PORT/setPreferredSigner" \
 
 ### Agent preferred KeyGen (local node only)
 
-Operators can persist a single **multi-agree KeyGen request id** (`requestid`, same value as **`GET /getKeyGenResultById?id=`**) per MPC node process that automation (for example AI agents composing **`POST /multiSignRequest`**) should treat as the default key. The value is stored in MongoDB on this node only; it is **not** propagated to peers. **`keyGenId` must refer to a KeyGen that is eligible for multiSignRequest:** the keygen request must exist with **`MsgCheck`** **`multi-agree`**, the keygen **result** must exist with a non-empty **`pubkeyhex`**, and the result must **not** be **ejected**. **`GET /getPreferredKeyGen`** (served on **`ManagementAPIsPort`** and **`PublicDiscoveryPort`** when split — see below) returns **`keyGenId`**, **`pubKey`**, and **`keyType` only while the stored KeyGen is still eligible**; if the key was ejected, deleted, or is otherwise invalid, the response uses empty strings.
+Operators can persist a single **multi-agree KeyGen request id** (`requestid`, same value as **`GET /getKeyGenResultById?id=`**) per MPC node process that automation (for example AI agents composing **`POST /multiSignRequest`**) should treat as the default key. The value is stored in MongoDB on this node only; it is **not** propagated to peers. **`keyGenId` must refer to a KeyGen that is eligible for multiSignRequest:** the keygen request must exist with **`MsgCheck`** **`multi-agree`**, the keygen **result** must exist with a non-empty **`pubkeyhex`**, and the result must **not** be **ejected**. **`GET /getPreferredKeyGen`** (served on **`ManagementAPIsPort`**) returns **`keyGenId`**, **`pubKey`**, and **`keyType` only while the stored KeyGen is still eligible**; if the key was ejected, deleted, or is otherwise invalid, the response uses empty strings.
 
 <a id="get-getpreferredkeygen"></a>
 #### `GET /getPreferredKeyGen`
 
-**Where served:** **`ManagementAPIsPort`** and, when **`PublicDiscoveryPort`** is split from it, the same handler on **`PublicDiscoveryPort`** (e.g. **18080**) — see [Public discovery HTTP](#public-discovery-http). **Not** a substitute for **`POST /postPreferredKeyGen`** (that remains management-only with signed auth).
+**Where served:** **`ManagementAPIsPort`**. **Not** a substitute for **`POST /postPreferredKeyGen`** (that remains management-only with signed auth).
 
 **Auth:** None (same class as `GET /getPreferredSigner`).
 
@@ -2921,7 +2965,6 @@ Operators can persist a single **multi-agree KeyGen request id** (`requestid`, s
 **Example:**
 ```bash
 curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getPreferredKeyGen"
-curl "http://localhost:18080/getPreferredKeyGen"   # when PublicDiscoveryPort is split (e.g. 18080)
 ```
 
 <a id="post-postpreferredkeygen"></a>
@@ -2977,7 +3020,7 @@ These routes configure the Core and the local default. They are stored on this n
 <a id="get-getbitcoinsecuritydefault"></a>
 #### `GET /getBitcoinSecurityDefault`
 
-**Where served:** **`ManagementAPIsPort`** and, when **`PublicDiscoveryPort`** is split from it, the same handler on **`PublicDiscoveryPort`** (e.g. **18080**).
+**Where served:** **`ManagementAPIsPort`**.
 
 **Auth:** None.
 
@@ -2991,7 +3034,6 @@ These routes configure the Core and the local default. They are stored on this n
 **Example:**
 ```bash
 curl "$MPC_AUTH_URL:$MANAGEMENT_PORT/getBitcoinSecurityDefault"
-curl "http://localhost:18080/getBitcoinSecurityDefault"   # when PublicDiscoveryPort is split (e.g. 18080)
 ```
 
 <a id="post-setbitcoinsecuritydefault"></a>
