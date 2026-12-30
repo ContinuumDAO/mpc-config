@@ -106,4 +106,51 @@ disabled_out="$(python3 "$helper" \
 assert_in "$disabled_out" "scanner/relayer route is disabled"
 assert_in "$disabled_out" "18081/tcp"
 
+cat >"${tmp}/bare-status.txt" <<'EOF'
+Status: active
+
+     To                         Action      From
+     --                         ------      ----
+[ 1] 8080                       ALLOW IN    Anywhere
+[ 2] 22/tcp                     ALLOW IN    Anywhere                   # ssh
+[ 3] 18080/tcp                  ALLOW IN    Anywhere                   # mpc-auth PublicDiscovery
+[ 4] 25565                      ALLOW IN    Anywhere
+[ 5] 80/tcp                     ALLOW IN    Anywhere
+[ 6] 8080 (v6)                  ALLOW IN    Anywhere (v6)
+[ 7] 25565 (v6)                 ALLOW IN    Anywhere (v6)
+[ 8] 8883                       ALLOW IN    Anywhere
+[ 9] 18080                      ALLOW IN    Anywhere
+EOF
+
+bare_out="$(python3 "$helper" \
+	--status-file "${tmp}/bare-status.txt" \
+	--mgt-port 8080 \
+	--pub-port 18080 \
+	--sr-port 0 \
+	--ssh-state "${tmp}/ssh-access-state.json" \
+	--admin-state "${tmp}/vpn-state.json" \
+	--egress-state "${tmp}/vpn-egress-state.json")"
+assert_in "$bare_out" "management API stays loopback-only"
+assert_in "$bare_out" "[ 1] 8080"
+assert_in "$bare_out" "[ 6] 8080 (v6)"
+assert_in "$bare_out" "MQTT 8883 is relay-only"
+assert_not "$bare_out" "25565"
+assert_not "$bare_out" "80/tcp"
+assert_not "$bare_out" "22/tcp"
+assert_not "$bare_out" "18080/tcp"
+assert_not "$bare_out" "[ 9] 18080"
+
+open_mgt_out="$(python3 "$helper" \
+	--status-file "${tmp}/bare-status.txt" \
+	--open-management \
+	--mgt-port 8080 \
+	--pub-port 18080 \
+	--sr-port 0 \
+	--ssh-state "${tmp}/ssh-access-state.json" \
+	--admin-state "${tmp}/vpn-state.json" \
+	--egress-state "${tmp}/vpn-egress-state.json")"
+assert_not "$open_mgt_out" "management API stays loopback-only"
+assert_not "$open_mgt_out" "[ 1] 8080"
+assert_in "$open_mgt_out" "MQTT 8883 is relay-only"
+
 printf 'mpc-auth-ufw-reconcile.test.sh: ok\n'

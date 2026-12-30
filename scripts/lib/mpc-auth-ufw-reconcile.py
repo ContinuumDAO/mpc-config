@@ -23,6 +23,8 @@ RULE_RE = re.compile(
     r"(?P<src>.+?)(?:\s+#.*)?$"
 )
 PORT_RE = re.compile(r"^(?P<port>\d+)/(?P<proto>tcp|udp)(?:\s+\(v6\))?$", re.I)
+# `ufw allow 8080` lists as "8080" / "8080 (v6)" and opens both TCP and UDP.
+BARE_PORT_RE = re.compile(r"^(?P<port>\d+)(?:\s+\(v6\))?$", re.I)
 IFACE_RE = re.compile(r"^Anywhere(?: \(v6\))? on (?P<iface>\S+)$", re.I)
 
 STALE_PRODUCT_TCP = {3333, 8081, 8445, 8446, 18090, 18789}
@@ -59,11 +61,15 @@ def parse_rules(status_text: str) -> list[dict]:
     return rules
 
 
-def port_proto(to: str) -> tuple[int, str] | None:
+def port_protos(to: str) -> list[tuple[int, str]]:
     match = PORT_RE.match(to)
-    if not match:
-        return None
-    return int(match.group("port")), match.group("proto").lower()
+    if match:
+        return [(int(match.group("port")), match.group("proto").lower())]
+    match = BARE_PORT_RE.match(to)
+    if match:
+        port = int(match.group("port"))
+        return [(port, "tcp"), (port, "udp")]
+    return []
 
 
 def is_world(src: str) -> bool:
@@ -149,11 +155,31 @@ def should_delete(rule: dict, args: argparse.Namespace, scanner_sources: set[str
             return "SSH allowlist is enabled"
         return None
 
-    parsed = port_proto(to)
+    parsed = port_protos(to)
     if not parsed:
         return None
-    port, proto = parsed
 
+    # A bare UFW port covers TCP and UDP. Delete the whole rule if either
+    # Continuum policy would close that port.
+    for port, proto in parsed:
+        reason = should_delete_port(
+            port, proto, src, args, scanner_sources, ssh_entries, vpn_keep, vpn_managed
+        )
+        if reason:
+            return reason
+    return None
+
+
+def should_delete_port(
+    port: int,
+    proto: str,
+    src: str,
+    args: argparse.Namespace,
+    scanner_sources: set[str],
+    ssh_entries: set[str],
+    vpn_keep: set[tuple[int, str]],
+    vpn_managed: set[tuple[int, str]],
+) -> str | None:
     if port == 22 and proto == "tcp":
         ssh_state = load_json(args.ssh_state)
         if ssh_state.get("enabled"):
