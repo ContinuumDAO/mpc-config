@@ -502,22 +502,20 @@ _process_config_mkdir_owned_by_invoking_user() {
 
 # agent_llm_config/ and user_folder/ beside configs.yaml: user + primary group (git pull, editor).
 # Also fixes root-owned bind-mount files written by mpc-auth before user: was set in compose.
-# Derive login keys are created by the root MCP process. Share that directory with the host
-# group so the dashboard can join it via group_add and stay user nextjs.
-# A root shell has gid 0. Group root cannot walk user_folder (mode 750, host group), so use
-# the group that already owns user_folder/data.
+# Derive login keys are created by the dashboard and the MCP process. Share that
+# directory with the host group so the dashboard can join it via group_add and
+# stay user nextjs. The host gid comes from user_folder itself.
+# A root shell has gid 0. Group root cannot walk user_folder (host group).
 _process_config_host_folder_gid() {
     local root="$1"
     local gid="${PROCESS_CONFIG_REPO_GID:-}"
     if [ -z "$gid" ] || [ "$gid" = "0" ]; then
-        if [ -n "$root" ] && [ -d "${root}/data" ]; then
-            gid=$(stat -c '%g' "${root}/data" 2>/dev/null || true)
-        elif [ -n "$root" ] && [ -d "$root" ]; then
+        if [ -n "$root" ] && [ -d "$root" ]; then
             gid=$(stat -c '%g' "$root" 2>/dev/null || true)
         fi
     fi
     case "$gid" in
-        ''|0) gid=1000 ;;
+        ''|0|10001) gid=1000 ;;
     esac
     printf '%s' "$gid"
 }
@@ -530,15 +528,27 @@ _process_config_share_agent_write_dirs() {
     local sub
     [ -n "$root" ] && [ -d "$root" ] || return 0
     [ "${EUID:-0}" -eq 0 ] || return 0
-    chmod 0750 "$root" 2>/dev/null || true
+    # 0751: host group can list; uid 10001 can traverse into the write subfolders.
+    chmod 0751 "$root" 2>/dev/null || true
+    local host_gid
+    host_gid="$(_process_config_host_folder_gid "$root")"
     for sub in skills scripts plans prompts plugins data memory evm solana near stellar ton sui .foundry .svm .mcp-foundry-workspace; do
         [ -d "${root}/${sub}" ] || mkdir -p "${root}/${sub}" 2>/dev/null || true
+        if [ "$sub" = "data" ]; then
+            # Dashboard creates data/derive here. Agent children only traverse data/.
+            chgrp "$host_gid" "${root}/data" 2>/dev/null || true
+            chmod 2771 "${root}/data" 2>/dev/null || true
+            continue
+        fi
         chgrp "$agent_gid" "${root}/${sub}" 2>/dev/null || true
         chmod 2770 "${root}/${sub}" 2>/dev/null || true
     done
-    if [ -d "${root}/data/derive" ]; then
-        chmod 2770 "${root}/data/derive" 2>/dev/null || true
-    fi
+    local data_sub
+    for data_sub in tmp mcp-cache databases artifacts offloads backups diagrams postman; do
+        [ -d "${root}/data/${data_sub}" ] || mkdir -p "${root}/data/${data_sub}" 2>/dev/null || true
+        chgrp "$agent_gid" "${root}/data/${data_sub}" 2>/dev/null || true
+        chmod 2770 "${root}/data/${data_sub}" 2>/dev/null || true
+    done
     if [ -f "${root}/data/paradex-jwt.json" ]; then
         chmod 0600 "${root}/data/paradex-jwt.json" 2>/dev/null || true
     fi
@@ -552,9 +562,9 @@ _process_config_share_derive_session_dir() {
     local dir gid json
     [ -n "$root" ] || return 0
     dir="${root}/data/derive"
-    [ -d "$dir" ] || return 0
-    gid="$(_process_config_host_folder_gid "$root")"
     [ "${EUID:-0}" -eq 0 ] || return 0
+    mkdir -p "$dir" 2>/dev/null || true
+    gid="$(_process_config_host_folder_gid "$root")"
     chgrp "$gid" "$dir" 2>/dev/null || true
     chmod 2770 "$dir" 2>/dev/null || true
     for json in "$dir"/*.json; do
@@ -653,8 +663,8 @@ _process_config_finalize_repo_ownership_after_sudo() {
     _process_config_restore_mosquitto_config_owner
     _process_config_ensure_path_owned_by_invoking_user "${compose_root}/${DEFAULT_AGENT_LLM_CONFIG_DIR}"
     _process_config_ensure_path_owned_by_invoking_user "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
-    _process_config_share_derive_session_dir "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
     _process_config_share_agent_write_dirs "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
+    _process_config_share_derive_session_dir "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
     _process_config_mkdir_owned_by_invoking_user "${compose_root}/${DEFAULT_RAILGUN_DATA_DIR}"
     _process_config_ensure_path_owned_by_invoking_user "${compose_root}/${DEFAULT_RAILGUN_DATA_DIR}"
 }
@@ -4995,10 +5005,11 @@ if enabled:
         f"{BEGIN}"
         f"  dashboard:\n"
         f'    image: {yaml_sq(image + ":" + tag)}\n'
-        f"    # Stay the image user nextjs. user_folder is mode 750, owned by the host user.\n"
-        f"    # Joining that group lets this container reach user_folder/data/derive.\n"
+        f"    # Stay the image user nextjs. user_folder is owned by the host user.\n"
+        f"    # Host group reaches user_folder, data/, and data/derive. Group 10001 reads agent data folders.\n"
         f"    group_add:\n"
         f'      - "{folder_gid}"\n'
+        f'      - "10001"\n'
         f"    restart: unless-stopped\n"
         f"    depends_on:\n"
         f"      app:\n"
@@ -7189,8 +7200,8 @@ main() {
         _seed_agent_cron_catalog "${_cfg_parent}" || true
         _process_config_ensure_path_owned_by_invoking_user "${_cfg_parent}/${DEFAULT_AGENT_LLM_CONFIG_DIR}"
         _process_config_ensure_path_owned_by_invoking_user "${_cfg_parent}/${DEFAULT_USER_FOLDER_DIR}"
-        _process_config_share_derive_session_dir "${_cfg_parent}/${DEFAULT_USER_FOLDER_DIR}"
         _process_config_share_agent_write_dirs "${_cfg_parent}/${DEFAULT_USER_FOLDER_DIR}"
+        _process_config_share_derive_session_dir "${_cfg_parent}/${DEFAULT_USER_FOLDER_DIR}"
         _process_config_ensure_path_owned_by_invoking_user "${_cfg_parent}/${DEFAULT_RAILGUN_DATA_DIR}"
         case "$_agent_llm_merge_result" in
             merged)
