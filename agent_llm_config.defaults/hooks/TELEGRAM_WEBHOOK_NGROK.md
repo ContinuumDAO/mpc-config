@@ -11,7 +11,7 @@ Telegram requires a **public HTTPS** URL for `setWebhook`. A stock node listens 
 ## What you get
 
 - Message a **Telegram bot** → mpc-auth runs an **agent turn** (LLM + MCP tools) → reply is sent back in chat.
-- After a one-time **`/start`**, the agent can also **push** with MCP **`send_telegram_message`** (cron / web chat / “notify me when X”) using **`TELEGRAM_OPERATOR_CHAT_ID`**. That chat id is **outbound notify only**, not an inbound allow-list.
+- After **`TELEGRAM_OPERATOR_CHAT_ID`** is set, the agent can also **push** with MCP **`send_telegram_message`** (cron / web chat / “notify me when X”). Inbound Telegram chat runs only for that operator chat id.
 - Bundled template: **`telegram_updates`** (`type: telegram`).
 - Inbound path: **`POST /hooks/inbound/{webhookId}`** on the hook port (default **18090**).
 
@@ -95,7 +95,7 @@ The last path segment is **`{webhookId}`** — unique per node; keep it for `set
 | Variable | Value |
 |----------|--------|
 | **`TELEGRAM_BOT_TOKEN`** | Bot token from @BotFather |
-| **`TELEGRAM_OPERATOR_CHAT_ID`** | Your private Telegram chat id (for **`send_telegram_message`**). Auto-stored on first inbound after `/start`; or set it from `getUpdates`. **Outbound notify only** — not an inbound allow-list. |
+| **`TELEGRAM_OPERATOR_CHAT_ID`** | Your private Telegram chat id. Required for inbound chat and for **`send_telegram_message`**. Set it in Variables; the first inbound `/start` does not store it. |
 | **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** | Long random string (**not** the bot token). Rotate this secret before exposing **18090** through ngrok, then re-register `setWebhook`. |
 | **`NGROK_AUTHTOKEN`** | Authtoken from the [ngrok dashboard](https://dashboard.ngrok.com/get-started/your-authtoken) (needed for the automated sidecar) |
 | **`NGROK_PAID_PLAN`** | Set to **`true`** when you have a **paid** ngrok subscription — tells the node to use the paid setup (interactive Mini App charts). Omit or leave unset on free ngrok. |
@@ -288,7 +288,7 @@ Message your bot in Telegram (e.g. `list pending sign requests`).
 | **Two secrets** | **`TELEGRAM_BOT_TOKEN`** ≠ **`WEBHOOK_SECRET_TELEGRAM_UPDATES`**. Never reuse the bot token as the webhook secret. |
 | **Shared conversation** | All Telegram messages use one agent conversation for this webhook until you tap **New chat** or delete it in **AI Agent → Conversations**. |
 | **App attach URL** | SSH-tunnel / node-hosted app URLs (`http://127.0.0.1:3333`) are for **operating** the node — **not** for Telegram `setWebhook`. |
-| **Inbound risk** | Inbound Telegram handling accepts **any chat that can reach the bot webhook**. **`TELEGRAM_OPERATOR_CHAT_ID`** does not restrict who can message the bot. Keep **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** secret; rotate it when you expose **`127.0.0.1:18090`** via ngrok. |
+| **Inbound risk** | Inbound Telegram handling acts only on **`TELEGRAM_OPERATOR_CHAT_ID`**. Keep **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** secret; rotate it when you expose **`127.0.0.1:18090`** via ngrok. |
 
 To clear a bad registration:
 

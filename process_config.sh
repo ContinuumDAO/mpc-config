@@ -522,6 +522,31 @@ _process_config_host_folder_gid() {
     printf '%s' "$gid"
 }
 
+# Agent children in mpc-auth run as uid/gid 10001 (mpa-agent). Write subfolders
+# are group-writable by that id. data/derive stays on the dashboard host group.
+_process_config_share_agent_write_dirs() {
+    local root="$1"
+    local agent_gid=10001
+    local sub
+    [ -n "$root" ] && [ -d "$root" ] || return 0
+    [ "${EUID:-0}" -eq 0 ] || return 0
+    chmod 0750 "$root" 2>/dev/null || true
+    for sub in skills scripts plans prompts plugins data memory evm solana near stellar ton sui .foundry .svm .mcp-foundry-workspace; do
+        [ -d "${root}/${sub}" ] || mkdir -p "${root}/${sub}" 2>/dev/null || true
+        chgrp "$agent_gid" "${root}/${sub}" 2>/dev/null || true
+        chmod 2770 "${root}/${sub}" 2>/dev/null || true
+    done
+    if [ -d "${root}/data/derive" ]; then
+        chmod 2770 "${root}/data/derive" 2>/dev/null || true
+    fi
+    if [ -f "${root}/data/paradex-jwt.json" ]; then
+        chmod 0600 "${root}/data/paradex-jwt.json" 2>/dev/null || true
+    fi
+    if [ -d "${root}/data/vpn" ]; then
+        chmod 0700 "${root}/data/vpn" 2>/dev/null || true
+    fi
+}
+
 _process_config_share_derive_session_dir() {
     local root="$1"
     local dir gid json
@@ -629,6 +654,7 @@ _process_config_finalize_repo_ownership_after_sudo() {
     _process_config_ensure_path_owned_by_invoking_user "${compose_root}/${DEFAULT_AGENT_LLM_CONFIG_DIR}"
     _process_config_ensure_path_owned_by_invoking_user "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
     _process_config_share_derive_session_dir "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
+    _process_config_share_agent_write_dirs "${compose_root}/${DEFAULT_USER_FOLDER_DIR}"
     _process_config_mkdir_owned_by_invoking_user "${compose_root}/${DEFAULT_RAILGUN_DATA_DIR}"
     _process_config_ensure_path_owned_by_invoking_user "${compose_root}/${DEFAULT_RAILGUN_DATA_DIR}"
 }
@@ -7164,6 +7190,7 @@ main() {
         _process_config_ensure_path_owned_by_invoking_user "${_cfg_parent}/${DEFAULT_AGENT_LLM_CONFIG_DIR}"
         _process_config_ensure_path_owned_by_invoking_user "${_cfg_parent}/${DEFAULT_USER_FOLDER_DIR}"
         _process_config_share_derive_session_dir "${_cfg_parent}/${DEFAULT_USER_FOLDER_DIR}"
+        _process_config_share_agent_write_dirs "${_cfg_parent}/${DEFAULT_USER_FOLDER_DIR}"
         _process_config_ensure_path_owned_by_invoking_user "${_cfg_parent}/${DEFAULT_RAILGUN_DATA_DIR}"
         case "$_agent_llm_merge_result" in
             merged)

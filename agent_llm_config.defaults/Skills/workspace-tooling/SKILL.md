@@ -12,7 +12,7 @@ description: Use when creating or reusing scripts under user_folder (skills/<nam
 ## When to reuse
 1. `agent_glob` / `agent_ls` under `skills/**/scripts` and `scripts/`
 2. Read the script and its skill body or `scripts/README.md`
-3. Run with `agent_bash`
+3. Run with `agent_bash` (jailed to selected `user_folder` subfolders; mutating commands need operator approval except on cron)
 
 ## Layout
 - Prefer `skills/<name>/SKILL.md` + `skills/<name>/scripts/...` and name scripts in the skill body

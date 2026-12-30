@@ -4448,7 +4448,7 @@ Same body as activate; sets **`enabled: false`**.
 
 **Body:** `{ "text", "webhookName"?, "chatIdEnvVar"?, "nonce", "clientSig", "nodeKey" }`.
 
-Sends **`text`** to Telegram Bot API **`sendMessage`** using **`TELEGRAM_BOT_TOKEN`** (or the named telegram webhook’s bot-token Variable) and **`TELEGRAM_OPERATOR_CHAT_ID`** (or **`chatIdEnvVar`**). The operator must have `/start`ed the bot once. First private inbound auto-stores **`TELEGRAM_OPERATOR_CHAT_ID`** if unset. Long text is split at 4096 characters.
+Sends **`text`** to Telegram Bot API **`sendMessage`** using **`TELEGRAM_BOT_TOKEN`** (or the named telegram webhook’s bot-token Variable) and **`TELEGRAM_OPERATOR_CHAT_ID`** (or **`chatIdEnvVar`**). The operator must set that chat id in Variables. First private inbound does not auto-store it. Long text is split at 4096 characters.
 
 **Response data:** `{ "sent": true, "chatId": <int>, "chunks": <int> }`.
 
@@ -4493,7 +4493,7 @@ Requires **`MPC_AUTH_TELEGRAM_NGROK_PENDING_FILE`** / **`MPC_AUTH_TELEGRAM_NGROK
 |----------|---------|
 | **`NGROK_AUTHTOKEN`** | ngrok dashboard authtoken |
 | **`TELEGRAM_BOT_TOKEN`** | Bot token from @BotFather |
-| **`TELEGRAM_OPERATOR_CHAT_ID`** | Private chat id for MCP **`send_telegram_message`**. Auto-stored on first inbound after `/start`. **Outbound notify only** — not an inbound allow-list. |
+| **`TELEGRAM_OPERATOR_CHAT_ID`** | Operator private chat id. Required for inbound Telegram chat and for MCP **`send_telegram_message`**. Not auto-stored from the first inbound message. |
 | **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** (or job **`secretEnvVar`**) | **`secret_token`** for Telegram **`setWebhook`**. Rotate before exposing **18090** via ngrok. |
 
 <a id="get-telegramngrok-status"></a>
@@ -4750,7 +4750,7 @@ Authorization: Bearer <WEBHOOK_SECRET_*>
 - **Telegram** returns **200** `{ "ok": true }` immediately and replies after the agent turn.
 - Other types return **202 Accepted** after enqueueing the agent turn.
 
-The hook listener binds **`127.0.0.1:18090`** by default (not the dashboard **:3333**). There is no built-in public CA-trusted URL; use **[Telegram ngrok sidecar automation](#telegram-ngrok-sidecar-automation)** from the Webhooks panel, or expose **`AgentHookListenPort`** via a relay, tunnel, or operator reverse proxy (see **[`docs/AGENT_HOOKS.md`](../AGENT_HOOKS.md)**). Rotate **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** before exposing Telegram inbound. Inbound Telegram handling accepts any chat that can reach the bot webhook; **`TELEGRAM_OPERATOR_CHAT_ID`** is outbound notify only, not an inbound allow-list.
+The hook listener binds **`127.0.0.1:18090`** by default (not the dashboard **:3333**). There is no built-in public CA-trusted URL; use **[Telegram ngrok sidecar automation](#telegram-ngrok-sidecar-automation)** from the Webhooks panel, or expose **`AgentHookListenPort`** via a relay, tunnel, or operator reverse proxy (see **[`docs/AGENT_HOOKS.md`](../AGENT_HOOKS.md)**). Rotate **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** before exposing Telegram inbound. Inbound Telegram handling acts only when the chat id equals **`TELEGRAM_OPERATOR_CHAT_ID`**.
 
 #### Telegram chart Mini App (hook listener routes)
 

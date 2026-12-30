@@ -68,7 +68,7 @@ Webhook signing secrets are **never** stored in webhook job documents. Each webh
 
 - **`WEBHOOK_SECRET_<WEBHOOK_NAME>`** — e.g. `WEBHOOK_SECRET_GITHUB_EVENTS` for webhook name `github_events`
 - **`TELEGRAM_BOT_TOKEN`** — required for Telegram **replies** and **`send_telegram_message`** (separate from the webhook secret)
-- **`TELEGRAM_OPERATOR_CHAT_ID`** — numeric private chat id for proactive **`send_telegram_message`**. Auto-stored on first private inbound after the user `/start`s the bot; can also be set manually. This value is **outbound notify only**. It is **not** an inbound allow-list.
+- **`TELEGRAM_OPERATOR_CHAT_ID`** — numeric private chat id for the operator. Set it in Variables, or record it from the node UI. Inbound Telegram messages, callbacks, and Mini App handoff run only when the chat id matches this value. If it is unset, inbound Telegram chat is ignored.
 
 Set values in **AI Agent → Variables** or **`POST /addEnvironmentVariable`**. When you **add** a webhook (custom or from catalog), mpc-auth creates the variable name and stores an auto-generated placeholder secret; replace it with the real provider secret before **activating** the webhook.
 
@@ -337,7 +337,7 @@ All types run your **prompt** plus a formatted event body. Max payload **256 KiB
 3. In **Variables**:
    - **`TELEGRAM_BOT_TOKEN`** — bot token (sensitive; not shown to the agent in prompts)
    - **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** — choose a random string; used as Telegram `secret_token`. Rotate this secret (and re-run `setWebhook`) before exposing **18090** through ngrok.
-   - **`TELEGRAM_OPERATOR_CHAT_ID`** — optional until the first private `/start`; required for **`send_telegram_message`** (proactive notify). Auto-stored on first inbound. **Outbound notify only** — not an inbound allow-list.
+   - **`TELEGRAM_OPERATOR_CHAT_ID`** — required before Telegram chat works. Set the operator private chat id in Variables. The first stranger `/start` does not become the operator.
 4. Register webhook with Telegram (public HTTPS required):
 
    ```bash
@@ -350,7 +350,7 @@ All types run your **prompt** plus a formatted event body. Max payload **256 KiB
 6. After the operator `/start`s once, the agent can push later with MCP **`send_telegram_message`** (cron, web chat, or “notify me when X”) using **`TELEGRAM_OPERATOR_CHAT_ID`**. Telegram still blocks DMs if the user never started the bot.
 7. To reset context, delete that conversation in the agent UI or clear the thread; the webhook keeps the same `conversationId` until you recreate the webhook.
 
-**Note:** Inbound listener must be reachable from Telegram’s servers (not loopback-only without a tunnel/proxy). Inbound Telegram handling accepts **any chat that can reach the bot webhook**. **`TELEGRAM_OPERATOR_CHAT_ID`** is outbound notify only, not an inbound allow-list. Keep **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** secret and rotate it when you expose **18090**.
+**Note:** Inbound listener must be reachable from Telegram’s servers (not loopback-only without a tunnel/proxy). Inbound Telegram handling acts only on **`TELEGRAM_OPERATOR_CHAT_ID`**. Other chats are ignored. Keep **`WEBHOOK_SECRET_TELEGRAM_UPDATES`** secret and rotate it when you expose **18090**.
 
 #### Interactive charts (Telegram Mini App)
 

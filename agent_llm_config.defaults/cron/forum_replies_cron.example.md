@@ -11,7 +11,7 @@ Read-only. No forum ticket on cron — freeze your NodeBB username in the job me
 1. In an interactive agent chat: forum EIP-712 sign-in → `forum_me` → copy `username`.
 2. Add **`notify-forum-replies`** from the repository catalog.
 3. Edit the job message: set `forumWatch.forumUsername` (replace `REPLACE_WITH_YOUR_FORUM_USERNAME`).
-4. Telegram: `/start` the same bot once. Variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OPERATOR_CHAT_ID` (auto-stored on first inbound).
+4. Telegram: `/start` the same bot once. Variables: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OPERATOR_CHAT_ID` (set the operator chat id in Variables).
 5. **Run now** once (baselines watermarks; you should get a one-line Telegram confirmation). Then enable the job.
 6. Restart mpc-auth after `git pull` so the catalog/skill are visible. Existing nodes may need to add skill **`continuum-dao-forum-replies`** if runtime `skills.json` was not updated.
 
