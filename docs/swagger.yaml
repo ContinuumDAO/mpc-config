@@ -4210,15 +4210,16 @@ paths:
           $ref: '#/definitions/node.PostMSQTTKeyPost'
   /ssh/access:
     get:
-      description: 'SSH IP allowlist status, current SSH session source IPs, and recovery hint Full detail: mpc-config docs/references/API_IMPLEMENTATION.md
-        (GET /ssh/access).'
+      description: 'SSH IP allowlist status, installed login keys, password-login state, current SSH session source IPs, and
+        recovery hint Full detail: mpc-config docs/references/API_IMPLEMENTATION.md (GET /ssh/access).'
       consumes:
       - application/json
       produces:
       - application/json
       tags:
       - Management API
-      summary: SSH IP allowlist status, current SSH session source IPs, and recovery hint
+      summary: SSH IP allowlist status, installed login keys, password-login state, current SSH session source IPs, and recovery
+        hint
       responses:
         '200':
           description: OK
@@ -4226,15 +4227,62 @@ paths:
             $ref: '#/definitions/node.APIResponse'
   /ssh/setAccess:
     post:
-      description: 'Enable or update the SSH IP allowlist (management-signed). Enabling requires at least two distinct IP
-        addresses Full detail: mpc-config docs/references/API_IMPLEMENTATION.md (POST /ssh/setAccess).'
+      description: 'Enable or update the SSH IP allowlist (management-signed). Enabling requires key-only login and at least
+        one IP address or CIDR Full detail: mpc-config docs/references/API_IMPLEMENTATION.md (POST /ssh/setAccess).'
       consumes:
       - application/json
       produces:
       - application/json
       tags:
       - Management API
-      summary: Enable or update the SSH IP allowlist (management-signed). Enabling requires at least two distinct IP addresses
+      summary: Enable or update the SSH IP allowlist (management-signed). Enabling requires key-only login and at least one
+        IP address or CIDR
+      responses:
+        '200':
+          description: OK
+          schema:
+            $ref: '#/definitions/node.APIResponse'
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          type: object
+          description: Request JSON — see docs/API_IMPLEMENTATION.md
+  /ssh/addKey:
+    post:
+      description: 'Install an operator SSH public key on the node (management-signed) Full detail: mpc-config docs/references/API_IMPLEMENTATION.md
+        (POST /ssh/addKey).'
+      consumes:
+      - application/json
+      produces:
+      - application/json
+      tags:
+      - SSH access
+      summary: Install an operator SSH public key on the node (management-signed)
+      responses:
+        '200':
+          description: OK
+          schema:
+            $ref: '#/definitions/node.APIResponse'
+      parameters:
+      - in: body
+        name: body
+        required: true
+        schema:
+          type: object
+          description: Request JSON — see docs/API_IMPLEMENTATION.md
+  /ssh/setKeyOnly:
+    post:
+      description: 'Turn SSH password login off or on (management-signed). Turning it off requires an installed SSH key Full
+        detail: mpc-config docs/references/API_IMPLEMENTATION.md (POST /ssh/setKeyOnly).'
+      consumes:
+      - application/json
+      produces:
+      - application/json
+      tags:
+      - SSH access
+      summary: Turn SSH password login off or on (management-signed). Turning it off requires an installed SSH key
       responses:
         '200':
           description: OK

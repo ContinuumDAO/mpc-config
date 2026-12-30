@@ -77,6 +77,7 @@ All checks must pass (`mpcnode` user, `/home/mpcnode/mpc-config`, `configs.yaml`
 1. Confirm containers: `docker ps` as `mpcnode` (or via root).
 2. Oneshot created `mpcnode` with **no login password**. Give this copy-paste line so they can SSH as `mpcnode` (they choose the password at the prompt; do not put it in chat):
    `ssh root@YOUR_VPS_PUBLIC_IP 'passwd mpcnode'`
+   Password login stays on after install. After attach, **Node → SSH Access** can generate a key, install it, and turn password login off.
 3. Then give the copy-paste `ssh -4 -N -L 127.0.0.1:8446:…` tunnel as **`mpcnode@`** (include **3333** / **8080** / **18080** if they will attach in the browser). Exact line: [Agent provision](https://docs.continuumdao.org/ContinuumDAO/MPAWallet/AgentProvision#2-user-opens-an-ssh-tunnel-path-a).
 4. Configure peers / MQTT via MCP (or the UI **Node Peer IP Editing** + Inter Node Communication). A lone node cannot create a KeyGen; prefer **2-of-3** across regions and providers (see the playbook).
 5. Prefer the UI **Maintenance** path to update an existing node — the one-shot installer **refuses** if `configs.yaml` or MPC containers already exist.

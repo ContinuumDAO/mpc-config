@@ -131,7 +131,7 @@ Windows/WSL: [`scripts/uninstall-node-docker-desktop.sh`](scripts/uninstall-node
 | **8446** | `127.0.0.1` | continuum-mcp `/mcp` (Path A). |
 | **8883** | public on **relay** | MQTT TLS. Relay only. |
 | **18090** | `127.0.0.1` | Inbound webhooks / Telegram. Expose with ngrok after rotating **`WEBHOOK_SECRET_TELEGRAM_UPDATES`**. |
-| **22** | public, optional allowlist | SSH. Node-page **SSH Access** requires at least two distinct IPs to enable. |
+| **22** | public, optional allowlist | SSH. Password login stays on after install. Node-page **SSH Access** can install a key, turn passwords off, and optionally restrict source IPs. |
 | **8081** | not a listener | Default port in **`nodeAddresses`** peer URLs (`process_config.sh` `MPC_NODE_HTTP_PORT`). **Not** attach. |
 
 Remote operator attach is an SSH tunnel to the node-hosted app **`127.0.0.1:3333`**, management **`127.0.0.1:8080`**, and discovery **18080**. Attach / SSH from one PC: use **3333, 8080, 18080, 8446** only — same local and remote `-L` ports. One tunnel and one node at a time.

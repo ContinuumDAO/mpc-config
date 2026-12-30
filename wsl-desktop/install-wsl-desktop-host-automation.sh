@@ -120,6 +120,7 @@ fi
 if [[ -f "${SYSTEMD_ROOT}/mpc-auth-apply-pending-ssh-access.sh" ]]; then
 	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-apply-pending-ssh-access.sh" "${LIBEXEC}/mpc-auth-apply-pending-ssh-access.sh"
 	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-ssh-access-apply.sh" "${LIBEXEC}/mpc-auth-ssh-access-apply.sh"
+	install -m 0755 "${SYSTEMD_ROOT}/mpc-auth-sshd-hardening.sh" "${LIBEXEC}/mpc-auth-sshd-hardening.sh"
 	sed -i 's|LIBEXEC="/usr/local/libexec/mpc-auth"|LIBEXEC="'"${LIBEXEC}"'"|' \
 		"${LIBEXEC}/mpc-auth-apply-pending-ssh-access.sh"
 fi

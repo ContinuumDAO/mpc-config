@@ -418,8 +418,10 @@ Use these on the **same** `ManagementAPIsPort` listener as the rest of the manag
 - [`POST /removeAddedManagementKey`](#post-removeaddedmanagementkey) — delete **`added_key_<N>`** and **`.pub`** on disk only; does **not** update Mongo (**`POST /removeManagementKey`** is the lifecycle route); **not** subject to maintenance quiescence.
 
 ### SSH access allowlist (Node page)
-Optional host SSH IP allowlist from the Node page **SSH Access** panel. Enabling the allowlist requires **at least two distinct IP addresses**. Host automation: **`MPC_AUTH_SSH_ACCESS_PENDING_FILE`** / **`mpc-auth-ssh-access-pending.path`**.
-- [`GET /ssh/access`](#get-ssh-access) — current allowlist, session source IPs, pending apply, recovery hint.
+Password SSH stays on after install. The Node page **SSH Access** panel can install an operator public key, turn password login off, and optionally restrict source IPs. Enabling the allowlist requires key-only login and **at least one IP address or CIDR**. Two distinct IPs are recommended so one lost machine still leaves a recovery IP. Host automation: **`MPC_AUTH_SSH_ACCESS_PENDING_FILE`** / **`mpc-auth-ssh-access-pending.path`**.
+- [`GET /ssh/access`](#get-ssh-access) — current allowlist, installed keys, password-login state, session source IPs, pending apply, recovery hint.
+- [`POST /ssh/addKey`](#post-ssh-addkey) — management-signed **`{ nonce, clientSig, nodeKey, comment, publicKey }`**; installs the public key for **`mpcnode`**.
+- [`POST /ssh/setKeyOnly`](#post-ssh-setkeyonly) — management-signed **`{ nonce, clientSig, nodeKey, keyOnly }`**; turns password login off or on.
 - [`POST /ssh/setAccess`](#post-ssh-setaccess) — management-signed **`{ nonce, clientSig, nodeKey, enabled, entries }`**; writes **`pending-ssh-access.json`**.
 
 ### WireGuard admin VPN (VPS, Linux Docker Desktop, Windows WSL, macOS)
@@ -546,7 +548,7 @@ The script uses the **second argument** as **`MPC_AUTH_EXPECTED_DIGEST`** for th
 <a id="ssh-access-allowlist"></a>
 ## SSH access allowlist
 
-Optional host SSH IP allowlist from the Node page **SSH Access** panel. Enabling the allowlist requires **at least two distinct IP addresses**. CIDR entries are allowed in addition to those IPs. Host automation consumes **`pending-ssh-access.json`** via **`mpc-auth-ssh-access-pending.path`**. If both listed IPs are lost, use the VPS provider console to clear **`/var/lib/mpc-auth-docker/ssh-access-state.json`** and restore world-open key-only SSH.
+Password SSH stays on after install. The Node page **SSH Access** panel can generate a key pair in the browser, install the public key, and turn password login off. Enabling the IP allowlist requires key-only login and **at least one IP address or CIDR**. Two distinct IPs are recommended so one lost machine still leaves a recovery IP. Host automation consumes **`pending-ssh-access.json`** via **`mpc-auth-ssh-access-pending.path`**. If every listed IP is lost, or the SSH key is lost after password login is off, use the VPS provider console to restore access.
 
 <a id="get-ssh-access"></a>
 #### `GET /ssh/access`
@@ -563,7 +565,11 @@ Returns the SSH allowlist and current SSH session source IPs. Loopback / SSH-tun
   "pendingPath": "/var/lib/mpc-auth-docker/pending-ssh-access.json",
   "updatedAt": "",
   "lastError": "",
-  "recoveryHint": "If both listed IPs are lost, use the VPS provider console to clear /var/lib/mpc-auth-docker/ssh-access-state.json and restore world-open key-only SSH."
+  "passwordLogin": true,
+  "keyOnly": false,
+  "loginStateReady": true,
+  "keys": [],
+  "recoveryHint": "If every listed IP is lost, or the SSH key is lost after password login is off, use the VPS provider console to restore access."
 }
 ```
 
@@ -582,13 +588,43 @@ Management-signed JSON (canonical body with **`clientSig`** cleared for verifica
 }
 ```
 
-- **`enabled`**: **`true`** to apply the allowlist; **`false`** to disable it.
-- **`entries`**: IPv4/IPv6 addresses or CIDRs. Enabling requires **at least two distinct IP addresses**.
+- **`enabled`**: **`true`** to apply the allowlist; **`false`** to disable it. Disabling the allowlist reopens SSH to every IP and leaves password login unchanged.
+- **`entries`**: IPv4/IPv6 addresses or CIDRs. Enabling requires **at least one IP address or CIDR**. Two distinct IPs are recommended.
+- Enabling also requires key-only login and at least one installed SSH key.
 - When enabling, the current SSH session IP must be inside the new allowlist.
 - Writes **`pending-ssh-access.json`**. Host systemd applies UFW/iptables rules for TCP **22**.
 - **`503`** when **`MPC_AUTH_SSH_ACCESS_PENDING_FILE`** / host **`mpc-auth-ssh-access-pending.path`** is not configured.
 
 **Response `data`:** **`enabled`**, **`entries`**, **`message`**.
+
+<a id="post-ssh-addkey"></a>
+#### `POST /ssh/addKey`
+
+Management-signed JSON. Installs **`publicKey`** in **`mpcnode`** `authorized_keys`. The private key never leaves the operator PC.
+
+```json
+{
+  "nonce": 15,
+  "clientSig": "…",
+  "nodeKey": "<128-hex>",
+  "comment": "continuum-node",
+  "publicKey": "ssh-ed25519 AAAA… continuum-node"
+}
+```
+
+<a id="post-ssh-setkeyonly"></a>
+#### `POST /ssh/setKeyOnly`
+
+Management-signed JSON. **`keyOnly: true`** turns password login off. **`keyOnly: false`** turns it back on. Turning password login off requires at least one installed SSH key.
+
+```json
+{
+  "nonce": 16,
+  "clientSig": "…",
+  "nodeKey": "<128-hex>",
+  "keyOnly": true
+}
+```
 
 <a id="get-vpn-status"></a>
 #### `GET /vpn/status`
